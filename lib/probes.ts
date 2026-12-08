@@ -131,3 +131,37 @@ export async function probePage(url: string, label: string): Promise<ProbeResult
     return { name: `${label} reachable`, method: `GET ${url}`, result: `Request failed: ${(e as Error).message}`, status: "inconclusive", date: today() };
   }
 }
+
+/**
+ * Call an API endpoint with no credentials. A real API refuses with 401/403 and often names its
+ * login method (WWW-Authenticate: Bearer / Basic), which tells us how a product must sign in.
+ */
+export async function probeApi(url: string): Promise<ProbeResult> {
+  const method = `GET ${url} (no credentials)`;
+  try {
+    const res = await timedFetch(url, { redirect: "manual", headers: { accept: "application/json" } });
+    const www = res.headers.get("www-authenticate");
+    const type = res.headers.get("content-type") || "";
+    const body = await res.text().catch(() => "");
+    const looksJson = /json/.test(type) || /^\s*[{[]/.test(body);
+    const authHint = www ? ` WWW-Authenticate: ${www.slice(0, 120)}.` : "";
+    const msg = looksJson ? ` Body: ${snippet(body, 160)}` : "";
+    let status: ProbeResult["status"] = "inconclusive";
+    let verdict = "";
+    if (res.status === 401 || res.status === 403) {
+      status = "pass";
+      verdict = "The API is live and requires credentials.";
+    } else if (res.status === 404) {
+      status = "fail";
+      verdict = "Not found: this is probably not the API base URL.";
+    } else if (res.ok && looksJson) {
+      status = "pass";
+      verdict = "The API answered without credentials (public endpoint).";
+    } else {
+      verdict = res.status >= 300 && res.status < 400 ? `Redirected to ${res.headers.get("location")?.slice(0, 120) ?? "another page"}.` : "Answer does not look like an API.";
+    }
+    return { name: "API answers without credentials?", method, result: `HTTP ${res.status}. ${verdict}${authHint}${msg}`, status, date: today() };
+  } catch (e) {
+    return { name: "API answers without credentials?", method, result: `Request failed: ${(e as Error).message}`, status: "inconclusive", date: today() };
+  }
+}

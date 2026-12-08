@@ -1,9 +1,10 @@
 # OAuth Runway
 
-**How long until your users can connect the app?** Guides for creating a provider OAuth app and getting it approved, written for developers building AI agents.
+**Connect apps Composio doesn't support yet.** Type any app. An agent checks Composio's app list live; if the app isn't there, it researches how the app signs users in and writes the steps to add it to Composio yourself (its MCP server, or your own tools), with what to register and how long approval takes. Apps Composio already supports get the quick path.
 
-Look up an app to see:
+Each guide shows:
 
+- how users sign in (OAuth, API key, password, or no API) and whether the app is on Composio;
 - the difficulty;
 - how long until your own test account connects, and how long until *any* user can (including the provider's review wait);
 - the hands-on effort and any cost;
@@ -12,7 +13,29 @@ Look up an app to see:
 - ready-to-paste drafts;
 - which steps an agent can do for you and where you take over.
 
-If the app isn't in the library, an agent investigates it live, and you watch it search, read, and test the provider's endpoints.
+The library holds fact-checked reference guides for apps Composio already supports. For any other app the agent researches live: it searches, reads and tests the provider's API while you watch, or while you do something else (see "Research keeps running" below).
+
+### What the live agent covers
+
+| Kind of app | What the guide gives you |
+|---|---|
+| **Composio doesn't support it yet (main use)** | How to add it yourself: register the app's MCP server as a Composio custom toolkit, or write your own tools that call its API, plus the sign-in setup and approvals that needs |
+| Composio already supports it | The quick path: what to register (if anything), which permissions trigger review, how long approval takes |
+| Uses API keys, not OAuth | No app to register: where each user creates their key and which permissions to give it |
+| No public API | Says so plainly and lists the workarounds (webhooks, Zapier, exports). No guide can create an API that doesn't exist |
+
+How it decides:
+1. Code checks Composio's toolkit directory (`docs.composio.dev/toolkits/<slug>.md`). This is free and the model cannot override it, because the page lists the toolkit's auth methods and whether Composio provides managed OAuth.
+2. The agent finds how the app signs in: OAuth, API key, password, or no API. It confirms this with an unauthenticated API call, which a real API refuses with a 401.
+3. Code picks one of five routes from those two facts (`decideRoute` in `lib/composio.ts`), and the guide's steps follow that route. A match on a single word of the name, such as Composio's "Fathom" for "Fathom Analytics", only counts if the agent confirms it is the same app.
+
+Every guide page and the Markdown export open with a "How it connects" card, which shows how users sign in, whether the app is on Composio, and the route.
+
+### Research keeps running
+
+A live run belongs to the server, not to the page that started it (`lib/jobs.ts`). Going back to the home page only stops *watching*; the run carries on, and the home page lists it under **Research in progress** (polled from `GET /api/jobs`) until the guide is ready. Opening the same app again re-attaches to the run instead of starting a second, paid one, and replays what it has done so far. The list of runs lives in the browser's localStorage.
+
+Limit: runs are held in memory by one server process. That is fine for `npm run dev` and a single Node server; on serverless hosts the run is kept alive with `after()` for up to `maxDuration` (300 s), and a viewer may reach a different instance, though the finished guide is still saved and its link works.
 
 ## Run it
 
@@ -27,6 +50,7 @@ Library guides work without a key. Other scripts:
 - `npm run validate`: schema-check every guide and verify each `sourceId` points at a real source.
 - `npm run test:parse`: feed the guide parser every guide with 8 kinds of corruption (unescaped quotes, prose around the JSON, trailing commas, truncation, wrong enum casing, missing fields, all at once) plus junk inputs. No API calls.
 - `npm run test:timeline`: check the duration parser behind the projected timeline against real duration strings.
+- `npm run test:connect`: check app-name-to-Composio matching, the route decision for every combination of sign-in type and Composio status, and parsing of the new fields. No API calls.
 - `npm run probe`: re-run the live endpoint probes for the library.
 - `npm run typecheck`
 - `npm run check-key`: one tiny Haiku call (16 output tokens) to confirm the key in `.env.local` works and has credits.
@@ -45,6 +69,7 @@ Measured on Haiku 5.5 at low effort:
 | Notion | 71 s | ≈ $0.034 | 67K / 15K | 2 |
 | Xero | ~85 s | ≈ $0.058 | 88K / 18K | 4 |
 | Airtable | not recorded | ≈ $0.045 | not recorded | not recorded |
+| Buttondown (API key, not on Composio) | not recorded | ≈ $0.047 | 107K / 12K | 3 |
 
 The Airtable run is the regression check for a failure seen earlier. That earlier run ended with "Invalid JSON … position 20483": the model left a quote unescaped, and the one repair pass failed too. Since the fix, the Airtable run produces a 5-stage, 12-step guide with 4 probes.
 
@@ -83,7 +108,7 @@ The Airtable run is the regression check for a failure seen earlier. That earlie
 
    Each guide flags which scopes trigger review, so a developer can choose a narrower path, such as `gmail.send` only.
 3. **Every step has an owner:** you, agent, you + agent, or waiting on the provider. The runway bar shows the whole path at a glance. The line between agent and human is drawn where the provider requires login, legal acceptance, payment, identity checks, or the submit click.
-4. **Composio-aware, not Composio-only.** Composio provides managed OAuth for 139 toolkits, while 558 require your own app. The guides say when managed auth is enough and when to bring your own app: branding, rate limits, extra scopes, custom instances. They also flag where provider rules now conflict with Composio's own docs (see below).
+4. **Composio-aware, not Composio-only, and not OAuth-only.** Every guide states how users sign in and which of five routes leads to Composio (`lib/connect.ts` holds the plain-English wording used everywhere). Composio provides managed OAuth for 139 toolkits, while 558 require your own app. The guides say when managed auth is enough and when to bring your own app: branding, rate limits, extra scopes, custom instances. They also flag where provider rules now conflict with Composio's own docs (see below).
 5. **Pick apps for varied setup challenges, not popularity.** Each of the 8 library apps is a different kind of gate:
 
    | Kind of gate | App |

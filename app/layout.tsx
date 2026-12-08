@@ -9,8 +9,8 @@ import ThemeToggle, { DEFAULT_THEME, THEME_SCRIPT } from "@/components/ThemeTogg
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "OAuth Runway: how long until your users can connect?",
-  description: "Guides for creating a provider OAuth app and getting it approved, for developers building AI agents. Look up an app, or have an agent investigate one live.",
+  title: "OAuth Runway: connect apps Composio doesn’t support yet",
+  description: "An agent that researches apps Composio does not support yet and writes the steps to add them yourself: how users sign in, what to register, and how long approval takes. Also covers apps Composio already supports, API-key apps and apps with no API.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -40,10 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main><div className="wrap">{children}</div></main>
         <footer>
           <div className="wrap row" style={{ justifyContent: "space-between" }}>
-            <span>
-              Guides are researched by agents and checked against provider docs and live requests. Provider policies change, so check
-              each guide&apos;s Evidence tab for dates and open questions. Not affiliated with any provider.
-            </span>
+            <span>Provider policies change: check each guide&apos;s date and Evidence tab. Not affiliated with any provider.</span>
           </div>
         </footer>
       </body>

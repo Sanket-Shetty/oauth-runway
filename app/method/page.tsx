@@ -1,4 +1,6 @@
 import Link from "next/link";
+import CoverageSection from "@/components/CoverageSection";
+import BackButton from "@/components/BackButton";
 import fs from "node:fs";
 import path from "node:path";
 import { libraryGuides } from "@/lib/guides";
@@ -26,13 +28,19 @@ export default function Method() {
   return (
     <div className="stack" style={{ maxWidth: 940 }}>
       <div>
+        <div className="page-back"><BackButton /></div>
         <div className="eyebrow">Method & evidence</div>
         <h1 style={{ marginTop: 6 }}>How these guides are made, and how far to trust them</h1>
+        <p className="muted" style={{ marginTop: 8 }}>
+          The agent is built for apps Composio doesn&apos;t support yet: it finds out how the app signs users in and writes the steps to add it to Composio yourself.
+        </p>
         <p className="muted" style={{ marginTop: 8 }}>
           Every guide separates three kinds of knowledge: what we <b>tested</b> against the provider, what <b>official sources</b> say,
           and what is still <b>uncertain</b>. Wait times for provider review are the least certain part. They mostly come from community reports, and each guide says so.
         </p>
       </div>
+
+      <CoverageSection compact />
 
       <div className="grid3">
         <div className="panel pad"><div className="eyebrow">Live tests run</div><div style={{ fontSize: "1.8rem", fontWeight: 700 }}>{tests.length}</div><p className="small muted">{tCount("pass")} pass · {tCount("fail")} fail · {tCount("inconclusive")} inconclusive</p></div>
@@ -43,11 +51,14 @@ export default function Method() {
       <div className="panel pad stack">
         <h2>The pipeline</h2>
         <ol className="small" style={{ paddingLeft: 18, margin: 0 }}>
+          <li style={{ marginTop: 6 }}><b>Check Composio first.</b> Code (not the model) looks the app up in Composio&apos;s toolkit directory. That tells us whether Composio already supports the app, which sign-in methods it accepts, and whether Composio provides the OAuth app. The agent cannot override this answer.</li>
+          <li style={{ marginTop: 6 }}><b>Find how the app signs in.</b> OAuth (users click Allow), API key, username and password, or no public API. Each one leads to a different guide.</li>
           <li style={{ marginTop: 6 }}><b>Investigate.</b> An agent finds the provider&apos;s developer docs, review policies and community reports on wait times and rejections. It prefers official pages and records every page it opens.</li>
-          <li style={{ marginTop: 6 }}><b>Try what can be tried without an account.</b> It requests the real authorize endpoint with a fake client ID (a live OAuth server answers with an OAuth error, a wrong URL returns 404), fetches OAuth/OIDC discovery metadata (endpoints, PKCE methods), and opens the developer console anonymously to see where a login is needed. That login wall is where the agent hands over to you.</li>
+          <li style={{ marginTop: 6 }}><b>Try what can be tried without an account.</b> It calls the app&apos;s API with no credentials (a real API refuses with 401 and often names its login method). For OAuth apps it also requests the real authorize endpoint with a fake client ID (a live OAuth server answers with an OAuth error, a wrong URL returns 404), fetches OAuth/OIDC discovery metadata (endpoints, PKCE methods), and opens the developer console anonymously to see where a login is needed. That login wall is where the agent hands over to you.</li>
           <li style={{ marginTop: 6 }}><b>Write the guide.</b> The output is a structured guide: verdict, staged plan with an owner for every step, requirements, scopes that trigger review, blockers with exact error text, and drafts you can paste.</li>
           <li style={{ marginTop: 6 }}><b>Check.</b> Library guides: the agent re-checks 5–8 decision-relevant claims against primary sources and records corrections. Live guides: code (not the model) fills the test log with only the probes that actually ran, and downgrades any “confirmed” claim whose source the agent never opened.</li>
         </ol>
+        <p className="small muted">The guide then follows one of five routes to Composio: ready on Composio, register your own OAuth app, users paste an API key, add the app to Composio yourself (custom toolkit or your own tools), or no direct connection (workarounds only).</p>
         <p className="small muted">What is deliberately <b>not</b> automated: signing in to provider consoles, accepting terms, paying, identity or business verification, and submitting for review. The agent prepares these steps and you do them.</p>
       </div>
 

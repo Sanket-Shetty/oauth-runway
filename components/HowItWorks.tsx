@@ -12,7 +12,7 @@ export default function HowItWorks() {
       accent="var(--accent)"
       fontFamily="var(--display)"
       logo={<PlaneTakeoff className="h-[46%] w-[46%] text-white" strokeWidth={2.2} aria-hidden />}
-      heading={<>From app name to approved OAuth app, <span style={{ color: "var(--accent)" }}>step by step</span></>}
+      heading={<>From an app Composio doesn&apos;t support to a working connection, <span style={{ color: "var(--accent)" }}>step by step</span></>}
       liveLabel="Approval readiness"
       formatGauge={(v) => `${Math.round(v * 100)}% ready`}
       actionLabel="Generate guide"
@@ -28,8 +28,8 @@ export default function HowItWorks() {
           description: "Check off steps as you go. See who is up next (you, an agent, or the provider) and share a live status link with your team.",
         },
         action: {
-          title: "Any app, one click",
-          description: "Not in the library? An agent researches the provider's docs, tests its OAuth endpoints, and writes a guide in about a minute.",
+          title: "Not on Composio? One click",
+          description: "The agent checks Composio's app list, finds how the app signs users in, tests its API, and writes the steps to add it yourself, in 1–3 minutes.",
         },
         assets: {
           title: "Every requirement, unboxed",

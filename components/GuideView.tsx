@@ -4,12 +4,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Guide } from "@/lib/schema";
 import { decodeProgress, encodeProgress, progressKey, writeIndex } from "@/lib/progress";
 import GuideTimeline from "@/components/GuideTimeline";
+import { AUTH_LABEL, ROUTE, TOOLKIT_LABEL, connectionOf } from "@/lib/connect";
 
 const OWNER_LABEL: Record<string, string> = { you: "You", agent: "Agent", provider: "Provider", you_with_agent: "You + agent" };
 const OWNER_COLOR: Record<string, string> = { you: "var(--you)", agent: "var(--agent)", provider: "var(--wait)", you_with_agent: "var(--both)" };
 const DIFF_LABEL: Record<string, string> = { easy: "Easy · self-serve", moderate: "Moderate · review for public use", hard: "Hard · formal verification", gated: "Gated · access must be granted" };
 const DIFF_LEVEL: Record<string, number> = { easy: 1, moderate: 2, hard: 3, gated: 4 };
 const APPROVAL_LABEL: Record<string, string> = { none: "No review", optional: "Review optional", required_for_public: "Review required for public use", required_always: "Review always required" };
+const COMPOSIO_HOW: Record<string, React.ReactNode> = {
+  managed_oauth: "Nothing to set up to start: users connect through Composio's Connect Link with Composio's own OAuth app. To show your brand or get your own rate limits, create a custom auth config with your app's client ID and secret.",
+  own_oauth_app: "Create a custom auth config in the Composio dashboard with your app's client ID and secret, then add the redirect URI the dashboard shows to your app in the provider console.",
+  user_api_key: "Create an auth config that uses an API key (or token / basic auth). Each user then enters their own key in Composio's Connect Link form; Composio stores it and adds it to every request.",
+  custom_toolkit: <>Composio has no ready-made toolkit. Register the app&apos;s MCP server as a <a href="https://docs.composio.dev/reference/sdk-reference/typescript/custom-toolkits" target="_blank" rel="noreferrer">custom toolkit</a>, or add <a href="https://docs.composio.dev/docs/extending-sessions/local-tools-and-toolkits" target="_blank" rel="noreferrer">your own tools</a> that call the app&apos;s API. Both are newer Composio features, so check the docs.</>,
+  no_api_workaround: "There is nothing to connect directly: the app has no public API. See the steps for workarounds.",
+  unknown: "Not confirmed. Check the steps and the Evidence tab.",
+};
 const TONE_CLASS: Record<string, string> = { you: "o-you", agent: "o-agent", wait: "o-provider", both: "o-you_with_agent", easy: "d-easy", neutral: "neutral" };
 
 export function OwnerPill({ owner }: { owner: string }) {
@@ -157,6 +166,8 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
   };
 
   const plain = mode === "plain";
+  const conn = connectionOf(g);
+  const oauth = conn.authType === "oauth2";
   const counts = { reqs: g.requirements.length + g.scopes.length, blockers: g.blockers.length + (plain ? 0 : g.nuances.length), handoff: plain ? g.handoff.agentCanDo.length + g.handoff.youMustDo.length : g.drafts.length, evidence: g.evidence.sources.length };
   const tabs = ([
     ["plan", plain ? "Steps" : "Step-by-step plan", `${s.completed}/${s.total}`, true],
@@ -196,47 +207,70 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
         </div>
       )}
 
-      <div className="g-head">
-        <div style={{ maxWidth: 760 }}>
-          <div className="row small muted" style={{ gap: 8 }}>
-            <span>{g.category}</span>·
-            <a href={g.website.startsWith("http") ? g.website : `https://${g.website}`} target="_blank" rel="noreferrer">{g.website.replace(/^https?:\/\//, "")}</a>·
-            <span className={`pill ${g.origin === "library" ? "neutral" : "o-agent"}`}>{g.origin === "library" ? "Library guide" : "Generated live by agent"}</span>
-            <span className="pill neutral">Confidence: {g.evidence.confidence}</span>
-          </div>
-          <h1 style={{ marginTop: 8 }}>{g.name}</h1>
-          <p style={{ fontSize: "1.1rem", marginTop: 6, fontWeight: 550 }}>{g.verdict.headline}</p>
-          {!plain && <p className="muted" style={{ marginTop: 8 }}>{g.summary}</p>}
+      <div className="g-toolbar no-print">
+        <div className="g-meta small muted">
+          <span>{g.category}</span>
+          <span aria-hidden>·</span>
+          <a href={g.website.startsWith("http") ? g.website : `https://${g.website}`} target="_blank" rel="noreferrer">{g.website.replace(/^https?:\/\//, "")}</a>
+          <span className={`pill ${g.origin === "library" ? "neutral" : "o-agent"}`}>{g.origin === "library" ? "Library guide" : "Generated live"}</span>
         </div>
-        <div className="g-actions no-print">
-          <div className="seg-ctl" role="group" aria-label="View">
+        <div className="g-controls">
+          <div className="seg-ctl view-toggle" role="group" aria-label="View">
             <button className={!plain ? "on" : ""} onClick={() => changeMode("dev")} aria-pressed={!plain}>Developer</button>
             <button className={plain ? "on" : ""} onClick={() => changeMode("plain")} aria-pressed={plain}>Plain English</button>
           </div>
-          <div className="row">
-            {shareUrl && <button className="btn" onClick={() => copy(shareUrl, "Guide link copied")}>Copy guide link</button>}
-            {mdUrl && <a className="btn" href={mdUrl}>Download .md</a>}
-          </div>
+          {shareUrl && <button className="btn sm" onClick={() => copy(shareUrl, "Guide link copied")} title="Copy a link to this guide">Copy link</button>}
+          {mdUrl && <a className="btn sm" href={mdUrl} title="Download this guide as Markdown">.md</a>}
         </div>
       </div>
+
+      <div className="g-head">
+        <h1>{g.name}</h1>
+        <p className="g-headline">{g.verdict.headline}</p>
+      </div>
+
+      <section className="panel connect-card" aria-label="How this app connects">
+        <div className="cc-route">
+          <span className="eyebrow">How it connects</span>
+          <b className={`cc-title tone-${ROUTE[conn.route].tone}`}>{ROUTE[conn.route].title}</b>
+          <p className="small">{conn.plain}</p>
+        </div>
+        <div className="cc-facts">
+          <div><span className="eyebrow">How users sign in</span><b>{AUTH_LABEL[conn.authType]}</b></div>
+          <div>
+            <span className="eyebrow">On Composio?</span>
+            <b>{conn.toolkitUrl ? <a href={conn.toolkitUrl} target="_blank" rel="noreferrer">{TOOLKIT_LABEL[conn.toolkit]} ↗</a> : TOOLKIT_LABEL[conn.toolkit]}</b>
+          </div>
+          {conn.mcpServer && <div><span className="eyebrow">MCP server</span><b><a href={conn.mcpServer} target="_blank" rel="noreferrer">Official ↗</a></b></div>}
+        </div>
+      </section>
 
       {plain && (
         <div className="panel pad plain-intro" style={{ marginTop: 20 }}>
           <div className="eyebrow">In plain English</div>
           <p style={{ marginTop: 6 }}>
-            To let your product act inside {provider} on behalf of your users, your team registers an <b>OAuth app</b> with {provider}: a listing that says
-            who you are and which data you will ask users to share. {approvalPlain[g.verdict.approval]}
+            {conn.route === "managed_oauth" && <>Your users click <b>Connect</b> and approve access on {provider}&apos;s own page. Composio already provides the app that asks for permission, so you can start today. {approvalPlain[g.verdict.approval]}</>}
+            {conn.route === "own_oauth_app" && <>To let your product act inside {provider} on behalf of your users, your team registers an <b>OAuth app</b> with {provider}: a listing that says
+            who you are and which data you will ask users to share. Users then click <b>Connect</b> and approve. {approvalPlain[g.verdict.approval]}</>}
+            {conn.route === "user_api_key" && <>There is no app to register. Each user creates an <b>API key</b> (a password for apps) in their {provider} settings and pastes it in when they connect. {approvalPlain[g.verdict.approval]}</>}
+            {conn.route === "custom_toolkit" && <>Composio doesn&apos;t support {provider} yet, so your developers first <b>add it to Composio</b> themselves. That is a few hours to a few days of work.
+            After that, {conn.authType === "oauth2" ? `users click Connect and approve access on ${provider}'s page.` : conn.authType === "no_api" ? "see the steps below." : `each user pastes an API key from their ${provider} settings.`}</>}
+            {conn.route === "no_api_workaround" && <>{provider} has <b>no public API</b>, so there is no direct way for your product to act inside it. The steps below cover the workarounds and their limits.</>}
+            {conn.route === "unknown" && <>{approvalPlain[g.verdict.approval]}</>}
           </p>
           <div className="grid3" style={{ marginTop: 14 }}>
             <div className="fact"><div className="eyebrow">A working test</div><div className="v">{g.verdict.firstConnection}</div></div>
             <div className="fact"><div className="eyebrow">Customers can connect</div><div className="v">{g.verdict.production}</div></div>
             <div className="fact"><div className="eyebrow">Money involved</div><div className="v">{g.verdict.cost ?? "None identified"}</div></div>
           </div>
-          <div className="legend" style={{ marginTop: 14 }}>
-            <span><i className="dot" style={{ background: "var(--you)" }} /> <b>You</b>: someone on your team with a {provider} account</span>
-            <span><i className="dot" style={{ background: "var(--agent)" }} /> <b>Agent</b>: an AI assistant can do it (research, drafting, testing)</span>
-            <span><i className="dot" style={{ background: "var(--wait)" }} /> <b>Provider</b>: waiting on {provider}; nothing to do but wait</span>
-          </div>
+          <details className="more" style={{ marginTop: 14 }}>
+            <summary>Who are &quot;You&quot;, &quot;Agent&quot; and &quot;Provider&quot;?</summary>
+            <div className="legend" style={{ marginTop: 10 }}>
+              <span><i className="dot" style={{ background: "var(--you)" }} /> <b>You</b>: someone on your team with a {provider} account</span>
+              <span><i className="dot" style={{ background: "var(--agent)" }} /> <b>Agent</b>: an AI assistant can do it (research, drafting, testing)</span>
+              <span><i className="dot" style={{ background: "var(--wait)" }} /> <b>Provider</b>: waiting on {provider}; nothing to do but wait</span>
+            </div>
+          </details>
         </div>
       )}
 
@@ -286,7 +320,12 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
             <div className="sb-next">
               <div className="row" style={{ gap: 8 }}><span className="eyebrow">Next step</span><OwnerPill owner={s.next.st.owner} /></div>
               <p style={{ marginTop: 4, fontWeight: 600 }}>{s.next.st.text}</p>
-              {s.next.st.detail && !plain && <p className="small" style={{ marginTop: 2, color: "var(--ink-2)" }}>{s.next.st.detail}</p>}
+              {s.next.st.detail && !plain && (
+                <details className="more mini" style={{ marginTop: 4 }}>
+                  <summary>Details</summary>
+                  <p className="small" style={{ marginTop: 4, color: "var(--ink-2)" }}>{s.next.st.detail}</p>
+                </details>
+              )}
               <div className="row" style={{ marginTop: 10, gap: 8 }}>
                 {s.next.st.url && <a className="btn sm primary" href={s.next.st.url} target="_blank" rel="noreferrer">Open ↗</a>}
                 <button className={`btn sm ${s.next.st.url ? "" : "primary"}`} onClick={() => toggle(s.next!.id)}>Mark done</button>
@@ -296,11 +335,10 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
             <div className="sb-next"><span className="eyebrow">All done</span><p style={{ marginTop: 4, fontWeight: 600 }}>Every step is checked off. 🎉</p></div>
           )}
           <div className="row sb-actions">
-            <button className="btn sm" onClick={shareStatus} title="Copy a link that shows this exact progress">Share status link</button>
+            <button className="btn sm" onClick={shareStatus} title="Progress is saved in this browser only. This copies a link that shows a teammate exactly where things stand.">Share status link</button>
             {s.completed > 0 && !shared && <button className="btn sm ghost" onClick={reset}>Reset</button>}
           </div>
         </div>
-        <p className="tiny muted sb-note">Progress is saved in this browser only. Share the status link with a teammate or manager so they can see where things stand.</p>
       </section>
 
       <div className="panel" style={{ marginTop: 16 }}>
@@ -308,9 +346,6 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
           <div className="row">
             <DifficultyPill d={g.verdict.difficulty} long />
             <span className="pill neutral">{APPROVAL_LABEL[g.verdict.approval]}</span>
-            <span className={`pill ${g.composio.managedAuth === "available" ? "d-easy" : g.composio.managedAuth === "not_available" ? "d-hard" : "neutral"}`}>
-              Composio managed auth: {g.composio.managedAuth === "available" ? "available" : g.composio.managedAuth === "not_available" ? "no, bring your own app" : "unknown"}
-            </span>
           </div>
           <span className="small muted">Updated {g.generatedAt.slice(0, 10)}</span>
         </div>
@@ -320,10 +355,12 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
           <div><div className="eyebrow">Hands-on effort</div><div className="v">{g.verdict.handsOnEffort}</div></div>
           <div><div className="eyebrow">Cost</div><div className="v">{g.verdict.cost ?? "None identified"}</div></div>
         </div>
-        <details className="pad more" style={{ borderTop: "1px solid var(--line)" }} open={!plain}>
-          <summary>Approval, timeline &amp; cost detail</summary>
+        <details className="pad more" style={{ borderTop: "1px solid var(--line)" }}>
+          <summary>More detail: approval, timeline &amp; cost</summary>
+          {!plain && <p className="small" style={{ marginTop: 8 }}>{g.summary}</p>}
           <p className="small" style={{ marginTop: 8, whiteSpace: "pre-line" }}>{g.verdict.approvalDetail}</p>
           <p className="small" style={{ marginTop: 6 }}><b>Composio:</b> {g.composio.note}</p>
+          <p className="small muted" style={{ marginTop: 6 }}>Confidence: <b>{g.evidence.confidence}</b>. See the Evidence tab for what was tested.</p>
         </details>
       </div>
 
@@ -364,19 +401,24 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
                   const id = `${si}.${i}`;
                   const isNext = s.next?.id === id;
                   return (
-                    <label key={id} className={`step ${done[id] ? "done" : ""} ${isNext ? "is-next" : ""}`}>
-                      <input type="checkbox" checked={!!done[id]} onChange={() => toggle(id)} aria-label={`Mark done: ${step.text}`} />
+                    <div key={id} className={`step ${done[id] ? "done" : ""} ${isNext ? "is-next" : ""}`}>
+                      <input id={`step-${id}`} type="checkbox" checked={!!done[id]} onChange={() => toggle(id)} aria-label={`Mark done: ${step.text}`} suppressHydrationWarning />
                       <div>
                         <div className="txt">
                           {isNext && <span className="next-tag">Next</span>}
-                          {step.text}
-                          {step.url && <> <a href={step.url} target="_blank" rel="noreferrer" className="small" onClick={(e) => e.stopPropagation()}>open ↗</a></>}
+                          <label htmlFor={`step-${id}`}>{step.text}</label>
+                          {step.url && <> <a href={step.url} target="_blank" rel="noreferrer" className="small">open ↗</a></>}
                           {!plain && <Src ids={step.sourceIds} g={g} />}
                         </div>
-                        {step.detail && <div className="detail">{step.detail}</div>}
+                        {step.detail && (
+                          <details className="more mini">
+                            <summary>Details</summary>
+                            <div className="detail">{step.detail}</div>
+                          </details>
+                        )}
                       </div>
                       <OwnerPill owner={step.owner} />
-                    </label>
+                    </div>
                   );
                 })}
                 <div className="done-when row" style={{ justifyContent: "space-between" }}>
@@ -479,7 +521,10 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
                     <div><h3>{d.title}</h3><p className="small muted">Used in: {d.usedWhere}</p></div>
                     <button className="btn sm" onClick={() => copy(d.content, "Draft copied")}>Copy</button>
                   </div>
-                  <pre>{d.content}</pre>
+                  <details className="more draft-body">
+                    <summary className="pad">Show draft</summary>
+                    <pre>{d.content}</pre>
+                  </details>
                 </div>
               ))}
             </>
@@ -490,14 +535,20 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
       {tab === "config" && (
         <div className="panel">
           <div className="kv">
-            <div>Developer console</div><div>{g.config.consoleUrl ? <a href={g.config.consoleUrl} target="_blank" rel="noreferrer">{g.config.consoleUrl}</a> : "—"}</div>
-            <div>OAuth docs</div><div>{g.config.docsUrl ? <a href={g.config.docsUrl} target="_blank" rel="noreferrer">{g.config.docsUrl}</a> : "—"}</div>
-            <div>Authorize URL</div><div>{g.config.authorizeUrl ? <span className="copyable"><code>{g.config.authorizeUrl}</code><button className="btn xs" onClick={() => copy(g.config.authorizeUrl!, "Authorize URL copied")}>Copy</button></span> : "—"}</div>
-            <div>Token URL</div><div>{g.config.tokenUrl ? <span className="copyable"><code>{g.config.tokenUrl}</code><button className="btn xs" onClick={() => copy(g.config.tokenUrl!, "Token URL copied")}>Copy</button></span> : "—"}</div>
-            <div>PKCE</div><div>{g.config.pkce.replace("_", " ")}</div>
-            <div>Tokens</div><div>{g.config.refreshTokens}</div>
-            <div>Redirect URIs</div><div>{g.config.redirectUri}</div>
-            <div>With Composio</div><div>Create an auth config in the Composio dashboard with your client ID and secret, and register the redirect URI the dashboard shows in the provider console. <a href="https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app" target="_blank" rel="noreferrer">Docs ↗</a></div>
+            <div>How users sign in</div><div>{AUTH_LABEL[conn.authType]}</div>
+            <div>{oauth ? "Developer console" : "API settings / docs"}</div><div>{g.config.consoleUrl ? <a href={g.config.consoleUrl} target="_blank" rel="noreferrer">{g.config.consoleUrl}</a> : "—"}</div>
+            <div>{oauth ? "OAuth docs" : "Auth docs"}</div><div>{g.config.docsUrl ? <a href={g.config.docsUrl} target="_blank" rel="noreferrer">{g.config.docsUrl}</a> : "—"}</div>
+            {oauth && (
+              <>
+                <div>Authorize URL</div><div>{g.config.authorizeUrl ? <span className="copyable"><code>{g.config.authorizeUrl}</code><button className="btn xs" onClick={() => copy(g.config.authorizeUrl!, "Authorize URL copied")}>Copy</button></span> : "—"}</div>
+                <div>Token URL</div><div>{g.config.tokenUrl ? <span className="copyable"><code>{g.config.tokenUrl}</code><button className="btn xs" onClick={() => copy(g.config.tokenUrl!, "Token URL copied")}>Copy</button></span> : "—"}</div>
+                <div>PKCE</div><div>{g.config.pkce.replace("_", " ")}</div>
+                <div>Redirect URIs</div><div>{g.config.redirectUri}</div>
+              </>
+            )}
+            <div>{oauth ? "Tokens" : "Do keys expire?"}</div><div>{g.config.refreshTokens}</div>
+            <div>MCP server</div><div>{conn.mcpServer ? <a href={conn.mcpServer} target="_blank" rel="noreferrer">{conn.mcpServer}</a> : "None found"}</div>
+            <div>With Composio</div><div>{COMPOSIO_HOW[conn.route]}{conn.toolkitUrl && <> <a href={conn.toolkitUrl} target="_blank" rel="noreferrer">Toolkit page ↗</a></>}</div>
           </div>
         </div>
       )}
@@ -511,11 +562,13 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
             <div><b>{g.evidence.verification.filter((v) => v.status === "unverified" || v.status === "contradicted").length}</b><span>unverified or disputed</span></div>
             <div><b>{g.evidence.sources.length}</b><span>sources</span></div>
           </div>
-          <div className="callout">
-            How to read this: <b>tests</b> are requests actually made against the provider (no accounts, no secrets). <b>Claims checked</b> are
+          <details className="more callout">
+            <summary>How to read this</summary>
+            <p style={{ marginTop: 6 }}> <b>tests</b> are requests actually made against the provider (no accounts, no secrets). <b>Claims checked</b> are
             the decision-relevant statements re-checked against primary sources: <i>confirmed</i>, <i>corrected</i> (the first answer was wrong),
             <i> unverified</i> (no primary source found), or <i>contradicted</i> (sources disagree).
-          </div>
+            </p>
+          </details>
           <div className="panel">
             <div className="pad" style={{ borderBottom: "1px solid var(--line)" }}><h2>What we tested</h2></div>
             <ul className="list">
@@ -546,9 +599,9 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
             <div className="pad" style={{ borderBottom: "1px solid var(--line)" }}><h2>Still uncertain</h2></div>
             <ul className="list">{g.evidence.uncertainties.map((u, i) => <li key={i} className="small">{u}</li>)}</ul>
           </div>
-          <div className="panel">
-            <div className="pad" style={{ borderBottom: "1px solid var(--line)" }}><h2>Sources</h2></div>
-            <ul className="list">
+          <details className="panel more sources-panel">
+            <summary className="pad"><h2 style={{ display: "inline" }}>Sources</h2> <span className="small muted">({g.evidence.sources.length})</span></summary>
+            <ul className="list" style={{ borderTop: "1px solid var(--line)" }}>
               {g.evidence.sources.map((src) => (
                 <li key={src.id} className="small">
                   <span className="mono muted">[{src.id}]</span> <a href={src.url} target="_blank" rel="noreferrer">{src.title}</a>{" "}
@@ -557,7 +610,7 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
         </div>
       )}
 

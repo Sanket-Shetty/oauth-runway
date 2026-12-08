@@ -16,8 +16,9 @@ import { parseGuide } from "./guide-parse";
 import { saveFailedDraft } from "./store";
 
 const GUIDE_SCHEMA_TEXT = JSON.stringify(z.toJSONSchema(Guide));
-import { probeAuthorize, probeDiscovery, probePage, type ProbeResult } from "./probes";
-import { composioManagedStatus, slugify } from "./catalog";
+import { probeApi, probeAuthorize, probeDiscovery, probePage, type ProbeResult } from "./probes";
+import { slugify } from "./catalog";
+import { authFromToolkit, decideRoute, lookupToolkit, type ToolkitLookup } from "./composio";
 import { anthropicClient } from "./anthropic";
 
 export type AgentEvent =
@@ -80,60 +81,90 @@ class Meter {
   }
 }
 
-const INVESTIGATE_SYSTEM = `You are an OAuth setup investigator working for a developer who is building an AI agent product.
-Their users will connect a third-party app via OAuth. Before launch the developer may need to register a provider OAuth app
-(client id/secret), configure redirect URIs and scopes, and pass provider review, verification or partner approval.
+const INVESTIGATE_SYSTEM = `You are a connection-setup investigator working for a developer who is building an AI agent product.
+Their users will connect a third-party app so the agent can act in it, through Composio. Your job: investigate ONE app
+quickly and precisely, then write research notes another writer will turn into a step-by-step guide.
 
-Your job: investigate ONE app quickly and precisely, then write research notes another writer will turn into a guide.
+Step 1 — find out HOW a third-party product signs in to this app's API on a user's behalf. Exactly one of:
+  - OAuth 2.0 (the user clicks "Allow" on the app's consent screen),
+  - API key or personal access token (the user creates a key in the app's settings and pastes it),
+  - username + password (basic auth),
+  - no public API at all.
+  Also note whether the app has an official MCP server (give its URL) — it matters if Composio does not support the app.
+  Search the app's developer docs ("<app> API authentication"). If you find no API docs at all, search "<app> API" once more
+  before concluding there is no public API; say how sure you are.
 
-Find, preferring the provider's own current docs and policy pages:
-1. Where and how to register an OAuth app (console URL, account type needed, any company/business verification).
-2. Authorize and token endpoints, PKCE support, redirect URI rules, token lifetimes and refresh behaviour.
-3. Scopes an AI agent would typically need, and which of them trigger review, verification, or partner approval.
-4. Any review / verification / marketplace / partner program: when it is required (dev vs production vs public listing),
-   what it asks for (privacy policy, demo video, security assessment, business docs), how long it takes, cost.
-5. Paid tiers or plans required to use the API at all.
-6. Common blockers and exact error messages, and what to do about them.
+Step 2 — research the path for that sign-in type, preferring the provider's own current docs and policy pages:
+  OAuth: where to register an OAuth app (console URL, account type, company verification); authorize and token endpoints,
+    PKCE, redirect URI rules, token lifetimes; scopes an agent needs and which trigger review; any review / verification /
+    marketplace / partner program (when required, what it asks for, how long, cost).
+  API key / password: where a user creates the key (exact settings path), which plan or role is needed, key permissions or
+    scopes, whether keys expire, rate limits, and whether the API is free or paid.
+  No public API: what the app does offer instead — webhooks, email notifications, Zapier / Make / n8n connectors, CSV or
+    scheduled exports, an official MCP server — and any terms-of-service limits on automation.
+  For every type: paid tiers needed, common blockers with exact error messages and what to do.
 
 Use the probe tools — they make real HTTP requests:
-- probe_authorize_endpoint on the authorize URL you found (fake client id; tells us if the endpoint is real).
-- probe_discovery on the auth server origin(s).
-- probe_page on the developer console URL (tells us if it requires login) and on the main OAuth doc.
+- probe_api_endpoint on the API base URL or a documented endpoint (no credentials): shows the API is real and how it asks for login.
+- probe_authorize_endpoint and probe_discovery only for OAuth apps.
+- probe_page on the developer console / API settings page (shows if it needs login) and on the main auth doc.
+- check_composio_toolkit only if the lookup below found nothing and you know a different name Composio might use.
 
 Rules:
 - Be efficient: a handful of targeted searches, open the 3-6 most authoritative pages. Do not wander.
 - Distinguish facts from official docs vs community reports (forums, blogs) vs your inference. Never guess silently.
-- If the app does not support OAuth (API keys only, or no public API), say so clearly — that is a valid finding.
-- Final message: research notes in Markdown with sections: Identity (official name, website, category), Endpoints,
-  Registration, Scopes, Review & approval (with wait times + whether official or community), Costs, Blockers,
-  Uncertainties, Sources (URL + one line on what each supports; mark [opened] for pages you fetched).`;
+- Final message: research notes in Markdown with sections: Identity (official name, website, category), Sign-in type
+  (with evidence), MCP server, Endpoints, Registration / key creation, Scopes or permissions, Review & approval (wait times,
+  official or community), Costs, Alternatives (only if no API), Blockers, Uncertainties, Sources (URL + one line on what
+  each supports; mark [opened] for pages you fetched).`;
 
-const WRITE_SYSTEM = `You turn OAuth research notes into a developer guide (JSON matching the provided schema).
-The reader is a developer building an AI agent who must decide how much work and waiting stands between them and
-"any user can connect this app in production", and what to do next.
+const WRITE_SYSTEM = `You turn research notes into a step-by-step guide (JSON matching the provided schema) for connecting
+one app to an AI agent through Composio. The reader is a developer (and sometimes a non-developer manager) who must
+decide how much work and waiting stands between them and "any user can connect this app in production", and what to
+do next. The app may use OAuth, API keys, a password, or have no public API; Composio may or may not support it yet.
 
 Guidance:
+- access.authType: how a product signs in to the app's API (see notes). access.mcpServer: official MCP server URL or null.
+  access.plain: 1-2 short sentences a non-developer understands, e.g. "Each user pastes an API key from their Tally
+  settings. Composio stores it and the agent can then read and create forms." No jargon.
+- composio.toolkit / composio.toolkitUrl: copy the Composio lookup result given below. composio.route: use the route
+  given below. composio.note: 1-3 sentences on what that route means for this app.
+- The stages MUST follow that route:
+  managed_oauth: users click "connect" through Composio, no app registration needed to start. Add optional stages for
+    registering your own OAuth app (your brand on the consent screen, own rate limits, extra scopes) if relevant.
+  own_oauth_app: register an OAuth app with the provider, create a custom auth config in Composio with its client ID and
+    secret, add the redirect URI Composio shows, pass any provider review.
+  user_api_key: no app registration. Confirm the plan/role allows API access, set up an API-key auth config in Composio,
+    and tell users exactly where to create their key (settings path) and which permissions to give it. Usually no review.
+  custom_toolkit: Composio has no toolkit for this app, so the developer adds it: (a) if the app has an MCP server,
+    register it in Composio as a custom toolkit (composio.customToolkits.create with its MCP URL and auth scheme);
+    (b) otherwise write their own tools that call the app's API and add them to Composio sessions (local tools), or wrap
+    the API in a small MCP server and register that. This is developer work: reflect it in handsOnEffort, and note these
+    Composio features are new, so check docs.composio.dev.
+  no_api_workaround: say plainly there is no direct way to connect. Give the realistic workarounds from the notes
+    (webhooks, Zapier/Make, exports, email) and their limits. difficulty "gated". Keep stages minimal and honest.
 - summary/verdict: honest bottom line. Separate firstConnection (developer's own test account works), production
-  (arbitrary external users can connect, including review wait), handsOnEffort (active work only), and cost. Use ranges.
-  If wait times come from community reports, say so in approvalDetail.
+  (arbitrary external users can connect, including any review wait), handsOnEffort (active work only), and cost. Use
+  ranges. If wait times come from community reports, say so in approvalDetail.
   firstConnection / production / handsOnEffort / cost are displayed in small table cells: keep each to a few words
   (e.g. "20-45 min", "2-6 weeks (app review)", "4-8 hours", "$200/mo API tier"). Put the explanation in approvalDetail.
-- difficulty: easy = self-serve, no review; moderate = review for public use or notable config; hard = formal
-  verification / security assessment / weeks of waiting; gated = provider must grant access, paid tier or partner
-  program before you can even build.
+- difficulty reflects real effort, whatever the sign-in type: easy = self-serve, no review (most API-key apps);
+  moderate = review for public use, or you build tools yourself; hard = formal verification / security assessment /
+  weeks of waiting; gated = provider must grant access, paid tier or partner program first, or no public API.
+- config: for apps that do not use OAuth, set authorizeUrl and tokenUrl to null, pkce "not_applicable", redirectUri
+  "Not applicable", and use refreshTokens to describe whether keys expire. scopes: list key permissions or API scopes.
 - stages: ordered phases from account creation to production; waiting phases have isWait=true and owner "provider".
   Step owner: "agent" if an AI agent can do it without the developer's login (research, drafting, verifying endpoints),
   "you" if it needs their login, legal acceptance, payment, identity/business verification, or a submit click,
   "you_with_agent" if the agent prepares values and the developer pastes/clicks. Include exact field names/values.
-- drafts: 2-3 ready-to-paste texts they will need (app description, scope justification, reviewer notes or an email
-  to the provider). Use {{YourProduct}}-style placeholders.
-- evidence.sources: only URLs present in the notes. id s1, s2... Reference them via sourceIds. kind "probe" is not
-  used for web pages. evidence.tests: return an empty array (the system fills it with probes that actually ran).
+- drafts: 2-3 ready-to-paste texts they will need (app description, scope justification, reviewer notes, user
+  instructions for creating an API key, or an email to the provider). Use {{YourProduct}}-style placeholders.
+- evidence.sources: only URLs present in the notes or the Composio lookup. id s1, s2... Reference them via sourceIds.
+  kind "probe" is not used for web pages. evidence.tests: return an empty array (the system fills it with probes that
+  actually ran).
 - evidence.verification: 4-6 decision-relevant claims; status "confirmed" only when an [opened] official source
   supports it, "unverified" when only search snippets or community sources support it, "contradicted" when sources
   disagree. evidence.uncertainties: what remains unknown.
-- If the notes show the app has no OAuth, still return a guide: difficulty "gated", explain the alternative
-  (API key / no API), and keep stages minimal.
 - Keep it tight and concrete. No marketing language.`;
 
 const probeTools: Anthropic.Beta.Messages.BetaTool[] = [
@@ -158,6 +189,28 @@ const probeTools: Anthropic.Beta.Messages.BetaTool[] = [
       type: "object",
       properties: { origins: { type: "array", items: { type: "string" }, description: "e.g. ['https://login.example.com']" } },
       required: ["origins"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
+    name: "probe_api_endpoint",
+    description: "Call an API URL with NO credentials and report the HTTP status and any WWW-Authenticate header. A real API answers 401/403; this shows it exists and how it expects to be signed in to. Use the API base URL or a documented GET endpoint.",
+    input_schema: {
+      type: "object",
+      properties: { url: { type: "string", description: "e.g. https://api.example.com/v1/me" } },
+      required: ["url"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
+    name: "check_composio_toolkit",
+    description: "Check whether Composio has a ready-made toolkit for this app under other names (e.g. ['twitter'] for X). Returns the toolkit's auth methods. Only use if the lookup in the first message found nothing.",
+    input_schema: {
+      type: "object",
+      properties: { names: { type: "array", items: { type: "string" }, description: "1-3 alternative app names or Composio slugs" } },
+      required: ["names"],
       additionalProperties: false,
     },
     strict: true,
@@ -199,12 +252,28 @@ async function runProbe(name: string, input: Record<string, unknown>): Promise<P
     if (!origins.length) return "Rejected: provide public https origins";
     return probeDiscovery(origins.map((o) => new URL(o).origin));
   }
+  if (name === "probe_api_endpoint") {
+    const u = safeUrl(input.url);
+    if (!u) return "Rejected: url must be a public https URL";
+    return probeApi(u);
+  }
   if (name === "probe_page") {
     const u = safeUrl(input.url);
     if (!u) return "Rejected: url must be a public https URL";
     return probePage(u, String(input.label || "Page").slice(0, 40));
   }
   return `Unknown tool ${name}`;
+}
+
+function toolkitText(t: ToolkitLookup): string {
+  if (t.status === "listed" && !t.exact) {
+    return `POSSIBLE match: Composio has a toolkit named "${t.name ?? t.slug}" (${t.url}), found from one word of the name only. Composio describes it as: "${t.description ?? "no description"}". It may be a DIFFERENT app with a similar name. Decide from the description: if it is the same app, set composio.toolkit "listed"; if not, set "not_listed". If it is the same app: auth methods ${t.auth.join(", ") || "not stated"}, Composio-managed OAuth ${t.managedOAuth === null ? "not stated" : t.managedOAuth ? "yes" : "no"}.`;
+  }
+  if (t.status === "listed") {
+    return `Composio HAS a ready-made "${t.name ?? t.slug}" toolkit (${t.url}). Auth methods: ${t.auth.join(", ") || "not stated"}. Composio-managed OAuth: ${t.managedOAuth === null ? "not stated" : t.managedOAuth ? "yes" : "no"}.${t.tools ? ` ${t.tools} tools.` : ""}`;
+  }
+  if (t.status === "not_listed") return `Composio has NO toolkit page under the names ${t.tried.join(", ")}. Treat the app as not yet supported by Composio unless you find it under another name (check_composio_toolkit).`;
+  return "Composio's toolkit directory could not be reached; whether Composio supports this app is unknown.";
 }
 
 const norm = (u: string) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/[#?].*$/, "").replace(/\/$/, "").toLowerCase();
@@ -218,10 +287,17 @@ export async function generateGuide(query: string, emit: (e: AgentEvent) => void
 
   // ---------- Phase 1: investigate ----------
   emit({ type: "phase", phase: "investigate", message: `Investigating “${query}”` });
+  // Code, not the model, checks Composio's toolkit directory (free, and the answer is authoritative).
+  let toolkit = await lookupToolkit(query);
+  const recordLookup = (t: ToolkitLookup) => {
+    probes.push(t.probe);
+    emit({ type: "probe", name: t.probe.name, status: t.probe.status, result: t.probe.result, method: t.probe.method });
+  };
+  recordLookup(toolkit);
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [
     {
       role: "user",
-      content: `App to investigate: ${query}\nToday's date: ${new Date().toISOString().slice(0, 10)}.\nIdentify the app, then investigate its OAuth app setup and approval path.`,
+      content: `App to investigate: ${query}\nToday's date: ${new Date().toISOString().slice(0, 10)}.\nComposio lookup: ${toolkitText(toolkit)}\nIdentify the app, find how a product signs in to its API, then investigate the setup and approval path for that.`,
     },
   ];
   let notes = "";
@@ -275,6 +351,13 @@ export async function generateGuide(query: string, emit: (e: AgentEvent) => void
     if (msg.stop_reason === "tool_use" && toolUses.length) {
       const results = await Promise.all(
         toolUses.map(async (tu) => {
+          if (tu.name === "check_composio_toolkit") {
+            const names = ((tu.input as { names?: unknown })?.names as unknown[] | undefined ?? []).filter((n): n is string => typeof n === "string").slice(0, 3);
+            const t = await lookupToolkit(...names);
+            recordLookup(t);
+            if (t.status === "listed" || toolkit.status === "unknown") toolkit = t;
+            return { type: "tool_result" as const, tool_use_id: tu.id, content: toolkitText(t), is_error: false };
+          }
           const r = await runProbe(tu.name, (tu.input ?? {}) as Record<string, unknown>);
           if (typeof r !== "string") {
             probes.push(r);
@@ -324,12 +407,14 @@ export async function generateGuide(query: string, emit: (e: AgentEvent) => void
   emit({ type: "phase", phase: "write", message: "Writing the guide from the evidence" });
   const openedList = [...opened.entries()].map(([u, t]) => `- [opened] https://${u} — ${t}`).join("\n") || "- (none)";
   const probeList = probes.map((p) => `- [${p.status}] ${p.name}: ${p.method} → ${p.result}`).join("\n") || "- (no probes ran)";
-  const managedGuess = composioManagedStatus(query);
   // The Guide schema is too large for constrained decoding ("compiled grammar is too large"),
   // so the model writes JSON against the schema text and we validate it ourselves,
   // with one repair pass on failure.
   const context = `Today's date: ${new Date().toISOString().slice(0, 10)}. origin must be "live".
-Composio managed auth lookup for "${query}": ${managedGuess} (from Composio's managed OAuth directory; "unknown" means not in the managed list — likely bring-your-own-app, but say so cautiously). Composio context: with managed auth Composio supplies a shared OAuth app; developers bring their own app for their own brand on the consent screen, dedicated rate limits, extra scopes, faster polling triggers, or custom instances; with their own app they create an auth config in the Composio dashboard and register the redirect URI shown there.
+Composio lookup (from Composio's toolkit directory, authoritative): ${toolkitText(toolkit)}
+composio.toolkit = "${toolkit.status}", composio.toolkitUrl = ${toolkit.url ? `"${toolkit.url}"` : "null"}.
+Composio route to use: if the notes show the app's sign-in type is X, the route is: ${(["oauth2", "api_key", "basic", "no_api"] as const).map((a) => `${a} → ${decideRoute(a, toolkit)}`).join("; ")}.
+Composio context: with managed auth Composio supplies a shared OAuth app and users connect through a Composio Connect Link; developers bring their own OAuth app for their brand on the consent screen, dedicated rate limits, extra scopes or custom instances, by creating a custom auth config (client ID + secret) and registering the redirect URI the Composio dashboard shows. Auth configs also support API_KEY, BEARER_TOKEN and BASIC, where each user enters their own key or password in the Connect Link form. For apps Composio does not support, developers can register the app's MCP server as a custom toolkit (docs.composio.dev/reference/sdk-reference/typescript/custom-toolkits) or add their own tools to sessions (docs.composio.dev/docs/extending-sessions/local-tools-and-toolkits).
 
 Pages the agent actually opened:
 ${openedList}
@@ -386,7 +471,29 @@ ${GUIDE_SCHEMA_TEXT}`;
   g.origin = "live";
   g.generatedAt = new Date().toISOString();
   g.slug = slugify(g.name || query) || slugify(query);
-  if (managedGuess === "available") g.composio.managedAuth = "available";
+  // Composio facts come from the directory lookup, never from the model. Retry with the name the agent identified.
+  if (toolkit.status !== "listed" || !toolkit.exact) {
+    const again = await lookupToolkit(g.name, g.website);
+    if (again.status === "listed" && (again.exact || toolkit.status !== "listed")) { recordLookup(again); toolkit = again; }
+  }
+  // A one-word match ("Fathom" for "Fathom Analytics") only counts if the agent confirmed it is the same app.
+  if (toolkit.status === "listed" && !toolkit.exact && g.composio.toolkit !== "listed") {
+    emit({ type: "note", text: `Composio's “${toolkit.name}” toolkit looks like a different app, so it was not used.` });
+    toolkit = { ...toolkit, status: "not_listed", url: null, auth: [], managedOAuth: null };
+  }
+  g.composio.toolkit = toolkit.status;
+  g.composio.toolkitUrl = toolkit.url;
+  if (toolkit.status === "listed" && toolkit.managedOAuth !== null) g.composio.managedAuth = toolkit.managedOAuth ? "available" : "not_available";
+  if (toolkit.status === "not_listed") g.composio.managedAuth = "not_available";
+  if (toolkit.status === "listed" && (g.access.authType === "unknown" || g.access.authType === "no_api")) g.access.authType = authFromToolkit(toolkit.auth);
+  const route = decideRoute(g.access.authType, toolkit, g.composio.route);
+  if (route !== g.composio.route) emit({ type: "note", text: `Set the Composio route to “${route}” to match the toolkit lookup.` });
+  g.composio.route = route;
+  if (g.access.authType !== "oauth2" && g.config.pkce === "unknown") g.config.pkce = "not_applicable";
+  if (toolkit.url && !g.evidence.sources.some((x) => norm(x.url) === norm(toolkit.url!))) {
+    g.evidence.sources.push({ id: `s${g.evidence.sources.length + 1}`, title: `Composio toolkit: ${toolkit.name ?? toolkit.slug}`, url: toolkit.url, kind: "composio_docs", note: "Checked live by the system" });
+    opened.set(norm(toolkit.url), "Composio toolkit page");
+  }
   g.evidence.tests = probes; // only what really ran
   const byId = new Map(g.evidence.sources.map((s) => [s.id, s]));
   // URLs hit by a live probe count as checked too (the probe saw the real response).

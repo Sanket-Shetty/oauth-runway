@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "check-key": "node --env-file=.env.local --import tsx scripts/check-key.ts",
     "test:parse": "tsx scripts/test-parse.ts",
-    "test:timeline": "tsx scripts/test-timeline.ts"
+    "test:timeline": "tsx scripts/test-timeline.ts",
+    "test:connect": "tsx scripts/test-connect.ts"
   },
   "license": "ISC",
   "dependencies": {

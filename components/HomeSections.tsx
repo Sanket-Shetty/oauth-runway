@@ -42,7 +42,7 @@ export function MyIntegrations() {
       <div className="section-head">
         <div>
           <h2>Your integrations in progress</h2>
-          <p className="small muted" style={{ marginTop: 4 }}>Tracked in this browser. Open one to pick up where you left off, or share its status link with your team.</p>
+          <p className="small muted" style={{ marginTop: 4 }}>Saved in this browser. Open one to pick up where you left off.</p>
         </div>
       </div>
       <div className="mine">
@@ -84,7 +84,7 @@ export function LibraryCards({ guides }: { guides: LibCard[] }) {
       <div className="section-head">
         <div>
           <h2>Library: {guides.length} apps with very different setup paths</h2>
-          <p className="small muted" style={{ marginTop: 4 }}>Each guide was researched by an agent, probed live, and fact-checked against primary sources. Ordered from self-serve to gated.</p>
+          <p className="small muted" style={{ marginTop: 4 }}>Fact-checked reference guides for apps Composio already supports, ordered from self-serve to gated. For any other app, ask the agent above.</p>
         </div>
         <div className="seg-ctl" role="group" aria-label="Layout">
           <button className={view === "cards" ? "on" : ""} onClick={() => setView("cards")} aria-pressed={view === "cards"}>Cards</button>
@@ -185,14 +185,13 @@ export function CatalogBrowser({ items }: { items: CatItem[] }) {
         <div>
           <h2>The 100-app catalog</h2>
           <p className="small muted" style={{ marginTop: 4 }}>
-            Apps with a guide open instantly. Click any other app and the agent investigates it live (about 1–3 min). Managed-auth status is from{" "}
-            <a href="https://docs.composio.dev/toolkits/managed-auth" target="_blank" rel="noreferrer">Composio&apos;s directory</a>.
+            Apps with a guide open instantly; any other app is researched live (about 1–3 min).
           </p>
         </div>
       </div>
       <div className="cat-tools">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter apps…" aria-label="Filter apps" />
-        <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter apps…" aria-label="Filter apps" type="search" spellCheck={false} autoComplete="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" suppressHydrationWarning />
+        <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category" suppressHydrationWarning>
           <option value="all">All categories</option>
           {cats.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>

@@ -16,9 +16,17 @@
     "approvalDetail": "No review for the self-serve products (Sign In with LinkedIn using OpenID Connect, Share on LinkedIn). Review is required for every gated product: Community Management API (Development tier vetting of your organization, then Standard tier review with a screencast and test credentials), Advertising API, Lead Sync, etc. Sales Navigator (SNAP), Talent and Learning are partner programs; Compliance and r_member_social are closed. LinkedIn publishes no review SLA; the 1-4 week Development-tier figure is from a third-party consultancy, not LinkedIn.\n\nTimeline: first connection 5 min with Composio managed auth; 20-45 min with your own app (longer if you must wait for a Page super admin to verify the app). Production: Same day for openid/profile/email/w_member_social (no review). For Company Page scopes: roughly 1-4 weeks for Development tier (community-reported) plus an unpublished wait for Standard tier after you finish building; plan for 1-3 months total.\n\nEffort: 30-60 min for self-serve products; 1-3 days extra for Community Management (access forms, integration, screencast, test credentials).\n\nCost: None for API access. You need a LinkedIn Page and, for Community Management, a registered legal organization with a business email domain and website.",
     "cost": null
   },
+  "access": {
+    "authType": "oauth2",
+    "mcpServer": null,
+    "plain": "Users click \"Connect\" and approve access on LinkedIn's own page. Composio already provides the OAuth app, so you can start today; registering your own LinkedIn app is optional."
+  },
   "composio": {
     "managedAuth": "available",
-    "note": "Composio's shared LinkedIn app requests openid, profile, email and w_member_social, so it covers sign-in and posting as the member but not Company Page posting/analytics. Its toolkit FAQ warns the shared app has strict rate limits (429s). Bring your own app for your brand on the consent screen, your own quota (Share on LinkedIn allows 150 requests/member/day and 100,000/app/day), or organization scopes (which require your own Community Management approval anyway). Composio's LinkedIn page lists the redirect URL https://backend.composio.dev/api/v1/auth-apps/add; confirm it against the oauth_redirect_uri shown in your own Composio auth config before pasting it into LinkedIn. Composio lists the usual reasons to switch (branding, dedicated limits, extra scopes) in its custom-vs-managed guide."
+    "note": "Composio's shared LinkedIn app requests openid, profile, email and w_member_social, so it covers sign-in and posting as the member but not Company Page posting/analytics. Its toolkit FAQ warns the shared app has strict rate limits (429s). Bring your own app for your brand on the consent screen, your own quota (Share on LinkedIn allows 150 requests/member/day and 100,000/app/day), or organization scopes (which require your own Community Management approval anyway). Composio's LinkedIn page lists the redirect URL https://backend.composio.dev/api/v1/auth-apps/add; confirm it against the oauth_redirect_uri shown in your own Composio auth config before pasting it into LinkedIn. Composio lists the usual reasons to switch (branding, dedicated limits, extra scopes) in its custom-vs-managed guide.",
+    "toolkit": "listed",
+    "toolkitUrl": "https://docs.composio.dev/toolkits/linkedin",
+    "route": "managed_oauth"
   },
   "config": {
     "consoleUrl": "https://www.linkedin.com/developers/apps",

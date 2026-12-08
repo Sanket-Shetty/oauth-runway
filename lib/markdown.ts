@@ -1,3 +1,4 @@
+import { AUTH_LABEL, ROUTE, TOOLKIT_LABEL, connectionOf } from "./connect";
 import type { Guide } from "./schema";
 
 const OWNER: Record<string, string> = { you: "You", agent: "Agent", provider: "Provider (wait)", you_with_agent: "You + agent" };
@@ -7,6 +8,7 @@ export function guideToMarkdown(g: Guide, url?: string): string {
   const src = (ids: string[]) => (ids.length ? " " + ids.map((i) => `[${i}]`).join("") : "");
   const L: string[] = [];
   L.push(`# ${g.name}: OAuth app setup & approval guide`, "");
+  const c = connectionOf(g);
   L.push(`> ${g.verdict.headline}`, "");
   if (url) L.push(`Live version: ${url}`, "");
   L.push(`Generated ${g.generatedAt.slice(0, 10)} · ${g.origin === "library" ? "curated library guide" : "generated live by agent"} · confidence: ${g.evidence.confidence}`, "");
@@ -19,7 +21,10 @@ export function guideToMarkdown(g: Guide, url?: string): string {
   L.push(`| Hands-on effort | ${g.verdict.handsOnEffort} |`);
   L.push(`| Approval | ${g.verdict.approval.replace(/_/g, " ")} |`);
   L.push(`| Cost | ${g.verdict.cost ?? "None identified"} |`);
-  L.push(`| Composio managed auth | ${g.composio.managedAuth.replace("_", " ")} |`, "");
+  L.push(`| How users sign in | ${AUTH_LABEL[c.authType]} |`);
+  L.push(`| On Composio? | ${TOOLKIT_LABEL[c.toolkit]}${c.toolkitUrl ? ` (${c.toolkitUrl})` : ""} |`);
+  L.push(`| Route to Composio | ${ROUTE[c.route].title} |`, "");
+  L.push(`**How it connects.** ${c.plain}`, "");
   L.push(`**Approval, timeline & cost detail.** ${g.verdict.approvalDetail}`, "");
   L.push(`**Composio.** ${g.composio.note}`, "");
   L.push("## Steps", "");

@@ -13,6 +13,10 @@ export const Owner = z.enum(["you", "agent", "provider", "you_with_agent"]);
 export type Owner = z.infer<typeof Owner>;
 
 export const Difficulty = z.enum(["easy", "moderate", "hard", "gated"]);
+/** How another product signs in to this app's API on a user's behalf. */
+export const AuthType = z.enum(["oauth2", "api_key", "basic", "no_api", "unknown"]);
+/** The way to get this app working through Composio. */
+export const ComposioRoute = z.enum(["managed_oauth", "own_oauth_app", "user_api_key", "custom_toolkit", "no_api_workaround", "unknown"]);
 export type Difficulty = z.infer<typeof Difficulty>;
 
 export const Source = z.object({
@@ -103,16 +107,30 @@ export const Guide = z.object({
     approvalDetail: z.string().describe("2-4 sentences: what review applies, when, how long, and whether timings are official or community-reported"),
     cost: z.string().nullable().describe("SHORT (max ~10 words): money required, e.g. '$550-6,000/yr CASA assessment'; null if free"),
   }),
+  access: z
+    .object({
+      authType: AuthType.describe(
+        "How a third-party product signs in to this app's API for a user: oauth2 (user clicks Allow), api_key (user pastes an API key or personal access token), basic (username + password), no_api (no public API), unknown",
+      ),
+      mcpServer: z.string().nullable().describe("URL of the app's official MCP server, if it has one; else null"),
+      plain: z.string().describe("1-2 sentences in plain English for a non-developer: how this app gets connected to an AI agent through Composio"),
+    })
+    .default({ authType: "oauth2", mcpServer: null, plain: "" }),
   composio: z.object({
     managedAuth: z.enum(["available", "not_available", "unknown"]),
     note: z.string().describe("What managed auth means for this app and when to bring your own app"),
+    toolkit: z.enum(["listed", "not_listed", "unknown"]).default("unknown").describe("Filled by the system from Composio's toolkit directory; copy the lookup result"),
+    toolkitUrl: z.string().nullable().default(null).describe("Filled by the system"),
+    route: ComposioRoute.default("unknown").describe(
+      "managed_oauth: Composio toolkit with Composio-managed OAuth, users just click connect. own_oauth_app: toolkit exists, but you register your own OAuth app and add its client id/secret as a Composio auth config. user_api_key: toolkit exists and each user pastes their own API key / token. custom_toolkit: Composio has no toolkit, so you add the app yourself (register its MCP server as a custom toolkit, or write your own tools that call its API). no_api_workaround: no public API, so no direct connection; only workarounds.",
+    ),
   }),
   config: z.object({
     consoleUrl: z.string().nullable(),
     docsUrl: z.string().nullable(),
     authorizeUrl: z.string().nullable(),
     tokenUrl: z.string().nullable(),
-    pkce: z.enum(["required", "supported", "not_supported", "unknown"]),
+    pkce: z.enum(["required", "supported", "not_supported", "not_applicable", "unknown"]),
     refreshTokens: z.string().describe("Lifetime / rotation behaviour of access and refresh tokens"),
     redirectUri: z.string().describe("Rules for redirect URIs (https only? localhost allowed? exact match?)"),
   }),

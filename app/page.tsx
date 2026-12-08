@@ -6,6 +6,8 @@ import SearchBox from "@/components/SearchBox";
 import { DifficultyPill } from "@/components/GuideView";
 import { CatalogBrowser, LibraryCards, MyIntegrations, type LibCard } from "@/components/HomeSections";
 import HowItWorks from "@/components/HowItWorks";
+import CoverageSection from "@/components/CoverageSection";
+import OngoingResearch from "@/components/OngoingResearch";
 import { KeyRound, Clock3, Bot } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -29,15 +31,13 @@ export default async function Home() {
   return (
     <div>
       <section className="hero">
-        <span className="hero-badge"><b>New</b> Track any integration stage by stage, and share its status</span>
-        <h1 style={{ marginTop: 16 }}>How long until your users can <span className="grad">connect the app?</span></h1>
+        <span className="hero-badge"><b>Agent</b> Researches apps Composio doesn&apos;t support yet</span>
+        <h1 style={{ marginTop: 16 }}>Connect apps Composio <span className="grad">doesn&apos;t support yet</span></h1>
         <p className="lede">
-          Before your agent can act in someone&apos;s Gmail, Salesforce or Shopify, you may need your own OAuth app with that provider,
-          and sometimes its approval. Look up an app to get the steps, the likely wait, what blocks approval, and which parts an agent can do for you.
-          Then track your progress, stage by stage.
+          Type any app. The agent checks whether Composio supports it. If not, it writes the steps to add it yourself: how users sign in, what to register, and how long approval takes.
         </p>
         <div style={{ marginTop: 22 }}>
-          <SearchBox items={items} examples={["Notion", "Xero", "Zoom", "Pipedrive", "calendly.com"]} />
+          <SearchBox items={items} examples={["Ghost", "Rippling", "Substack", "Umami", "buttondown.com"]} />
         </div>
         <div className="stats-strip">
           <div><b>{CATALOG.length}</b><span>apps in the catalog</span></div>
@@ -46,6 +46,10 @@ export default async function Home() {
           <div><b>{claims}</b><span>claims checked at the source</span></div>
         </div>
       </section>
+
+      <OngoingResearch />
+
+      <CoverageSection id="coverage" />
 
       <MyIntegrations />
 
@@ -64,8 +68,10 @@ export default async function Home() {
 
       <HowItWorks />
 
-      <section className="grid3" style={{ marginTop: 8 }}>
-        <div className="panel pad feature-card">
+      <details className="panel pad more background" style={{ marginTop: 8 }}>
+        <summary>Background: why some apps take minutes and others take weeks</summary>
+      <section className="grid3" style={{ marginTop: 14 }}>
+        <div className="feature-card">
           <div className="ico"><KeyRound size={18} aria-hidden /></div>
           <div className="eyebrow">1 · Do you need your own app?</div>
           <p className="small" style={{ marginTop: 6 }}>
@@ -73,7 +79,7 @@ export default async function Home() {
             consent screen, dedicated rate limits, extra scopes, or a custom instance. The other {CATALOG.length - managedCount} need your own app from day one.
           </p>
         </div>
-        <div className="panel pad feature-card">
+        <div className="feature-card">
           <div className="ico"><Clock3 size={18} aria-hidden /></div>
           <div className="eyebrow">2 · Scopes set your timeline</div>
           <p className="small" style={{ marginTop: 6 }}>
@@ -81,7 +87,7 @@ export default async function Home() {
             LinkedIn&apos;s organization APIs require partner approval, X requires a paid tier. Each guide flags which scopes trigger review.
           </p>
         </div>
-        <div className="panel pad feature-card">
+        <div className="feature-card">
           <div className="ico"><Bot size={18} aria-hidden /></div>
           <div className="eyebrow">3 · Agent does the legwork, you sign</div>
           <p className="small" style={{ marginTop: 6 }}>
@@ -90,6 +96,7 @@ export default async function Home() {
           </p>
         </div>
       </section>
+      </details>
 
       <CatalogBrowser items={items} />
     </div>

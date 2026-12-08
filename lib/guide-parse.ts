@@ -131,6 +131,7 @@ export function normalizeGuide(raw: unknown, fallback: { name: string; website: 
   const r = isObj(raw) ? raw : {};
   const verdict = isObj(r.verdict) ? r.verdict : {};
   const composio = isObj(r.composio) ? r.composio : {};
+  const access = isObj(r.access) ? r.access : {};
   const config = isObj(r.config) ? r.config : {};
   const handoff = isObj(r.handoff) ? r.handoff : {};
   const evidence = isObj(r.evidence) ? r.evidence : {};
@@ -179,15 +180,32 @@ export function normalizeGuide(raw: unknown, fallback: { name: string; website: 
       approvalDetail: str(verdict.approvalDetail),
       cost: nstr(verdict.cost),
     },
+    access: {
+      authType: pick(access.authType ?? access.auth_type, ["oauth2", "api_key", "basic", "no_api", "unknown"] as const,
+        { oauth: "oauth2", "oauth 2.0": "oauth2", oauth2_0: "oauth2", oauth_2: "oauth2", apikey: "api_key", api_token: "api_key", token: "api_key", bearer: "api_key", bearer_token: "api_key",
+          personal_access_token: "api_key", pat: "api_key", basic_auth: "basic", password: "basic", username_password: "basic", none: "no_api", no_public_api: "no_api", noapi: "no_api" },
+        "unknown", "access.authType", fixes),
+      mcpServer: nstr(access.mcpServer ?? access.mcp_server),
+      plain: str(access.plain),
+    },
     composio: {
       managedAuth: pick(composio.managedAuth, ["available", "not_available", "unknown"] as const,
         { yes: "available", true: "available", no: "not_available", false: "not_available", unavailable: "not_available" }, "unknown", "composio.managedAuth", fixes),
       note: str(composio.note),
+      toolkit: pick(composio.toolkit, ["listed", "not_listed", "unknown"] as const,
+        { yes: "listed", true: "listed", available: "listed", no: "not_listed", false: "not_listed", missing: "not_listed" }, "unknown", "composio.toolkit", fixes),
+      toolkitUrl: nstr(composio.toolkitUrl),
+      route: pick(composio.route, ["managed_oauth", "own_oauth_app", "user_api_key", "custom_toolkit", "no_api_workaround", "unknown"] as const,
+        { managed: "managed_oauth", managed_auth: "managed_oauth", own_app: "own_oauth_app", byo: "own_oauth_app", bring_your_own_app: "own_oauth_app", custom_oauth_app: "own_oauth_app",
+          api_key: "user_api_key", apikey: "user_api_key", custom: "custom_toolkit", custom_tools: "custom_toolkit", mcp: "custom_toolkit", custom_mcp: "custom_toolkit",
+          no_api: "no_api_workaround", workaround: "no_api_workaround", none: "no_api_workaround" },
+        "unknown", "composio.route", fixes),
     },
     config: {
       consoleUrl: nstr(config.consoleUrl), docsUrl: nstr(config.docsUrl), authorizeUrl: nstr(config.authorizeUrl), tokenUrl: nstr(config.tokenUrl),
-      pkce: pick(config.pkce, ["required", "supported", "not_supported", "unknown"] as const,
-        { yes: "supported", true: "supported", optional: "supported", s256: "supported", no: "not_supported", false: "not_supported", unsupported: "not_supported" }, "unknown", "config.pkce", fixes),
+      pkce: pick(config.pkce, ["required", "supported", "not_supported", "not_applicable", "unknown"] as const,
+        { yes: "supported", true: "supported", optional: "supported", s256: "supported", no: "not_supported", false: "not_supported", unsupported: "not_supported",
+          na: "not_applicable", "n/a": "not_applicable", none: "not_applicable", not_relevant: "not_applicable" }, "unknown", "config.pkce", fixes),
       refreshTokens: str(config.refreshTokens, "Not documented") || "Not documented",
       redirectUri: str(config.redirectUri, "Not documented") || "Not documented",
     },

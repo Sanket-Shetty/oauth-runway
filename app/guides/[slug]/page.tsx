@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { libraryGuide } from "@/lib/guides";
 import { loadGenerated } from "@/lib/store";
 import GuideView from "@/components/GuideView";
+import BackButton from "@/components/BackButton";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ async function find(slug: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const g = await find((await params).slug);
-  return g ? { title: `${g.name} OAuth setup & approval guide · OAuth Runway`, description: g.verdict.headline } : { title: "Guide not found" };
+  return g ? { title: `${g.name}: connection setup & approval guide · OAuth Runway`, description: g.verdict.headline } : { title: "Guide not found" };
 }
 
 export default async function GuidePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -22,5 +23,10 @@ export default async function GuidePage({ params }: { params: Promise<{ slug: st
   if (!g) notFound();
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
-  return <GuideView g={g} shareUrl={`${origin}/guides/${g.slug}`} mdUrl={`/guides/${g.slug}/md`} />;
+  return (
+    <>
+      <div className="page-back no-print"><BackButton /></div>
+      <GuideView g={g} shareUrl={`${origin}/guides/${g.slug}`} mdUrl={`/guides/${g.slug}/md`} />
+    </>
+  );
 }

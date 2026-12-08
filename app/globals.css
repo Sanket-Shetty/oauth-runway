@@ -399,3 +399,94 @@ details.more[open] summary::before { content: "▾ "; }
 .timeline-card h3, .timeline-card h4 { margin: 0; }
 .timeline-card p { margin: 0; }
 @media print { .timeline-wrap { break-inside: avoid; } }
+
+/* Guide header: one toolbar row whose contents never change with the view, so nothing shifts. */
+.g-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.g-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.g-controls { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+.g-controls > * { flex-shrink: 0; }
+.seg-ctl.view-toggle button { width: 112px; text-align: center; white-space: nowrap; }
+.g-head { display: block; }
+.g-head h1 { margin: 0; }
+.g-headline { font-size: 1.1rem; margin-top: 6px; font-weight: 550; max-width: 820px; color: var(--ink-2); }
+
+/* Small "Details" toggles inside steps and the next-step card. */
+details.more.mini summary { font-size: 0.8rem; font-weight: 550; color: var(--muted); margin-top: 3px; display: inline-block; }
+details.more.mini summary:hover { color: var(--ink-2); }
+.step label { cursor: pointer; }
+details.more.draft-body > summary { border-top: 1px solid var(--line); padding-top: 10px; padding-bottom: 10px; }
+details.sources-panel > summary { list-style: none; cursor: pointer; }
+details.sources-panel > summary::-webkit-details-marker { display: none; }
+details.sources-panel > summary::before { content: "▸ "; color: var(--muted); }
+details.sources-panel[open] > summary::before { content: "▾ "; }
+details.callout > summary { font-weight: 600; }
+
+/* Live run: the activity log is collapsed by default. */
+details.run-log > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px; font-size: 0.88rem; font-weight: 600; color: var(--ink-2); }
+details.run-log > summary::-webkit-details-marker { display: none; }
+details.run-log > summary > span:first-child::before { content: "▸"; color: var(--muted); margin-right: 8px; }
+details.run-log[open] > summary > span:first-child::before { content: "▾"; }
+details.run-log[open] > summary { border-bottom: 1px solid var(--line); }
+details.run-log .log { max-height: 420px; overflow-y: auto; }
+.run-stats { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+@media (max-width: 640px) {
+  .g-controls { margin-left: 0; width: 100%; flex-shrink: 1; }
+  .g-controls > .seg-ctl.view-toggle { flex: 1 1 auto; }
+  .seg-ctl.view-toggle button { width: auto; flex: 1; }
+}
+
+/* "How it connects" card on guide pages */
+.connect-card { margin-top: 18px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 0; }
+.cc-route { padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; }
+.cc-route p { margin: 2px 0 0; color: var(--ink-2); }
+.cc-title { font-size: 1.05rem; }
+.cc-title.tone-easy { color: var(--easy); }
+.cc-title.tone-moderate { color: var(--moderate); }
+.cc-title.tone-hard { color: var(--hard); }
+.cc-title.tone-gated { color: var(--gated); }
+.cc-facts { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 16px 20px; border-left: 1px solid var(--line); }
+.cc-facts > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.cc-facts b { font-size: 0.92rem; text-align: right; }
+
+/* Coverage strip: what the live agent can handle */
+.coverage { margin-top: 28px; }
+.coverage-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.coverage-card { padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); }
+.coverage-card b { display: flex; align-items: center; gap: 8px; font-size: 0.95rem; }
+.coverage-card p { margin: 6px 0 0; font-size: 0.86rem; color: var(--ink-2); }
+.coverage-card .dot { width: 8px; height: 8px; border-radius: 99px; flex-shrink: 0; }
+.coverage-note { margin-top: 10px; }
+@media (max-width: 900px) { .coverage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .coverage-grid { grid-template-columns: 1fr; }
+  .connect-card { grid-template-columns: 1fr; }
+  .cc-facts { border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* Search fields use type="search" (so password managers skip them); keep the app's own look. */
+input[type="search"] { -webkit-appearance: none; appearance: none; }
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration { -webkit-appearance: none; appearance: none; display: none; }
+
+/* Back button, live-run header, research-in-progress cards */
+.back-btn { display: inline-flex; align-items: center; gap: 6px; padding-left: 8px; }
+.gen-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.page-back { margin-bottom: 12px; }
+.leave-note { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--chip); color: var(--ink-2); }
+.run-card.running { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.mcard .bar.err i { background: var(--gated); }
+
+/* Coverage: the main use case first, then the other three */
+.coverage-main { display: grid; grid-template-columns: 1.1fr 1fr; gap: 18px 28px; margin-top: 14px; padding: 18px 20px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+.coverage-main .cm-title { display: block; font-size: 1.15rem; margin-top: 10px; }
+.coverage-main p { margin: 6px 0 0; color: var(--ink-2); }
+.cm-gets { margin: 8px 0 0; padding-left: 18px; color: var(--ink-2); display: grid; gap: 4px; }
+.coverage-also { margin-top: 16px; }
+.coverage-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
+@media (max-width: 760px) {
+  .coverage-main { grid-template-columns: 1fr; }
+  .coverage-grid.three { grid-template-columns: 1fr; }
+}
