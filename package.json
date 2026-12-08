@@ -8,7 +8,8 @@
     "start": "next start",
     "validate": "tsx scripts/validate.ts",
     "probe": "tsx scripts/probe-library.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check-key": "node --env-file=.env.local --import tsx scripts/check-key.ts"
   },
   "license": "ISC",
   "dependencies": {

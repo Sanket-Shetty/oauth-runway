@@ -27,6 +27,21 @@ Library guides work without a key. Other scripts:
 - `npm run validate`: schema-check every guide and verify each `sourceId` points at a real source.
 - `npm run probe`: re-run the live endpoint probes for the library.
 - `npm run typecheck`
+- `npm run check-key`: one tiny Haiku call (16 output tokens) to confirm the key in `.env.local` works and has credits.
+
+**Model and spend.** The live agent's settings come from env (see `.env.example`):
+- `OAUTH_RUNWAY_MODEL` defaults to `claude-opus-5-5`. The demo ran on `claude-haiku-5-5`.
+- `OAUTH_RUNWAY_EFFORT` is `low`, `medium` or `high`.
+- `OAUTH_RUNWAY_MAX_RUN_USD` caps each run.
+
+A cost meter streams to the UI. When a run passes 70% of its cap, the agent stops researching and writes the guide from what it has. If your key is scoped to a workspace, set `ANTHROPIC_WORKSPACE_ID`.
+
+Measured on Haiku 5.5 at low effort:
+
+| App | Time | Cost | Tokens in / out | Searches |
+|---|---|---|---|---|
+| Notion | 71 s | ≈ $0.034 | 67K / 15K | 2 |
+| Xero | ~85 s | ≈ $0.058 | 88K / 18K | 4 |
 
 **Deploy:** any Node host works, and Vercel needs no config. Set `ANTHROPIC_API_KEY`. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` so live-generated guides keep their share links. The generate route streams for up to 300 s.
 
@@ -78,11 +93,11 @@ Library guides work without a key. Other scripts:
 ## How agents were used
 
 - **Library guides:** one research agent per app, in parallel. Each read the provider docs and community reports, ran credential-free probes, and re-checked 5–8 decision-relevant claims against primary sources. A separate auditor agent then re-checked a sample from every guide without seeing the research agents' reasoning (`data/audit.json`, shown on `/method`).
-- **Live generation:** Claude (`claude-opus-5-5` by default) runs on the Messages API in two phases:
+- **Live generation:** Claude (set by `OAUTH_RUNWAY_MODEL`) runs on the Messages API in two phases:
   1. It investigates with web search, web fetch and three probe tools.
-  2. It writes the guide as structured output, using the same zod schema.
+  2. It writes the guide as JSON against the zod schema's JSON Schema. Constrained decoding (structured outputs) rejected this schema as "compiled grammar is too large". So the server validates the JSON with zod and, on failure, sends the model one repair pass listing the issues.
 
-  Every search, page read and probe streams to the UI. Server-side refusal fallback is enabled.
+  Every search, page read, probe and running cost streams to the UI. On non-Haiku models, server-side refusal fallback is on. Haiku 5.5 does not accept that parameter.
 
 ## Real setup attempt: GitHub
 
@@ -130,6 +145,6 @@ Notable corrections, mostly where common belief or older docs are now wrong:
 
 - **Review wait times are the least certain part.** Most providers publish no review deadline (SLA), so many ranges come from community reports. Each guide says so in its approval note and Evidence tab.
 - **No provider approvals were completed.** No paid tiers were bought and no security assessments run. Probes only reach what an anonymous request can see. Several providers (Slack, Microsoft, Shopify) reject an unknown client only after the user signs in, so those probes are "inconclusive" by design.
-- **Live guides are shallower than library guides.** They get one investigation pass, not a separate audit, and come out medium confidence by default. Treat their wait-time estimates as a starting point.
+- **Live guides are shallower than library guides.** They get one investigation pass and no separate audit. On the cheap Haiku/low-effort setting the agent opens only a few pages. The code check then marks most claims "unverified" rather than "confirmed": in the Xero demo, all 6 claims were "unverified". That label is honest but thin. Treat wait-time estimates as a starting point, and set a larger model or effort for deeper guides.
 - **Storage and rate limits are demo-grade.** Without Redis, generated guides live on local disk (or per-instance `/tmp` on serverless). The per-IP rate limit is in-memory.
 - **Guides go stale.** Every guide is dated, and the remedy is to re-run the agent.

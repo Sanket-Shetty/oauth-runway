@@ -4,16 +4,19 @@
  * Phase 1 — investigate: Claude searches and reads the provider's docs, and
  *   calls our probe tools to hit the real authorize endpoint, discovery
  *   document and developer console. Every action is streamed to the UI.
- * Phase 2 — write: Claude turns its notes into a Guide (structured output).
+ * Phase 2 — write: Claude turns its notes into a Guide (JSON validated against the zod schema, one repair pass).
  * Phase 3 — check: code, not the model, fills `evidence.tests` with the probes
  *   that really ran, and downgrades any "confirmed" claim whose sources the
  *   agent never opened.
  */
 import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { z } from "zod/v4";
 import { Guide } from "./schema";
+
+const GUIDE_SCHEMA_TEXT = JSON.stringify(z.toJSONSchema(Guide));
 import { probeAuthorize, probeDiscovery, probePage, type ProbeResult } from "./probes";
 import { composioManagedStatus, slugify } from "./catalog";
+import { anthropicClient } from "./anthropic";
 
 export type AgentEvent =
   | { type: "phase"; phase: "investigate" | "write" | "check" | "done"; message: string }
@@ -23,10 +26,57 @@ export type AgentEvent =
   | { type: "probe"; name: string; status: ProbeResult["status"]; result: string; method: string }
   | { type: "note"; text: string }
   | { type: "guide"; guide: Guide }
+  | { type: "cost"; usd: number; summary: string }
   | { type: "error"; message: string };
 
 const MODEL = process.env.OAUTH_RUNWAY_MODEL || "claude-opus-5-5";
-const BETAS = ["server-side-fallback-2026-07-01"];
+const IS_HAIKU = /haiku/.test(MODEL);
+type Effort = "low" | "medium" | "high";
+const EFFORT = (["low", "medium", "high"].includes(process.env.OAUTH_RUNWAY_EFFORT || "") ? process.env.OAUTH_RUNWAY_EFFORT : "medium") as Effort;
+// Haiku 5.5 has no server-side refusal fallback (the param returns 400) and uses the basic web tool versions.
+const MODEL_OPTS = IS_HAIKU ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
+const SEARCHES = Number(process.env.OAUTH_RUNWAY_MAX_SEARCHES || (IS_HAIKU ? 4 : 6));
+const FETCHES = Number(process.env.OAUTH_RUNWAY_MAX_FETCHES || (IS_HAIKU ? 4 : 8));
+const FETCH_TOKENS = IS_HAIKU ? 12000 : 30000;
+const WEB_TOOLS = IS_HAIKU
+  ? [
+      { type: "web_search_20250305" as const, name: "web_search" as const, max_uses: SEARCHES },
+      { type: "web_fetch_20250910" as const, name: "web_fetch" as const, max_uses: FETCHES, max_content_tokens: FETCH_TOKENS },
+    ]
+  : [
+      { type: "web_search_20260209" as const, name: "web_search" as const, max_uses: SEARCHES },
+      { type: "web_fetch_20260209" as const, name: "web_fetch" as const, max_uses: FETCHES, max_content_tokens: FETCH_TOKENS },
+    ];
+// $ per million tokens (input, output) and per search; used for a live cost meter and a hard per-run cap.
+const PRICES: Record<string, [number, number]> = {
+  "claude-haiku-5-5": [0.1, 0.5], "claude-sonnet-5-5": [2, 10], "claude-opus-5-5": [4, 20],
+};
+const SEARCH_COST = 0.01;
+const MAX_RUN_USD = Number(process.env.OAUTH_RUNWAY_MAX_RUN_USD || 0.5);
+
+type UsageLike = {
+  input_tokens?: number | null; output_tokens?: number | null;
+  cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null;
+  server_tool_use?: { web_search_requests?: number | null } | null;
+};
+
+class Meter {
+  inTok = 0; outTok = 0; searches = 0;
+  add(u: UsageLike | undefined) {
+    if (!u) return;
+    this.inTok += (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+    this.outTok += u.output_tokens ?? 0;
+    this.searches += u.server_tool_use?.web_search_requests ?? 0;
+  }
+  usd() {
+    const [pi, po] = PRICES[MODEL] ?? [4, 20];
+    // Haiku 5.5 bills prompts over 100K tokens at 5x; FETCH_TOKENS keeps requests under that.
+    return (this.inTok * pi + this.outTok * po) / 1e6 + this.searches * SEARCH_COST;
+  }
+  summary() {
+    return `${MODEL} · ${this.inTok.toLocaleString()} in / ${this.outTok.toLocaleString()} out tokens · ${this.searches} searches · ≈ $${this.usd().toFixed(3)}`;
+  }
+}
 
 const INVESTIGATE_SYSTEM = `You are an OAuth setup investigator working for a developer who is building an AI agent product.
 Their users will connect a third-party app via OAuth. Before launch the developer may need to register a provider OAuth app
@@ -158,8 +208,9 @@ async function runProbe(name: string, input: Record<string, unknown>): Promise<P
 const norm = (u: string) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/[#?].*$/, "").replace(/\/$/, "").toLowerCase();
 
 export async function generateGuide(query: string, emit: (e: AgentEvent) => void, signal?: AbortSignal): Promise<Guide> {
-  const client = new Anthropic();
+  const client = anthropicClient();
   const probes: ProbeResult[] = [];
+  const meter = new Meter();
   const opened = new Map<string, string>(); // norm url -> title
   const searched = new Map<string, string>();
 
@@ -176,16 +227,11 @@ export async function generateGuide(query: string, emit: (e: AgentEvent) => void
     const stream = client.beta.messages.stream(
       {
         model: MODEL,
-        max_tokens: 32000,
-        betas: BETAS,
-        fallbacks: "default",
+        max_tokens: 16000,
+        ...MODEL_OPTS,
         system: INVESTIGATE_SYSTEM,
-        output_config: { effort: "medium" },
-        tools: [
-          { type: "web_search_20260209", name: "web_search", max_uses: 6 },
-          { type: "web_fetch_20260209", name: "web_fetch", max_uses: 8, max_content_tokens: 30000 },
-          ...probeTools,
-        ],
+        output_config: { effort: EFFORT },
+        tools: [...WEB_TOOLS, ...probeTools],
         messages,
       },
       { signal },
@@ -208,6 +254,15 @@ export async function generateGuide(query: string, emit: (e: AgentEvent) => void
       }
     });
     const msg = await stream.finalMessage();
+    meter.add(msg.usage);
+    emit({ type: "cost", usd: meter.usd(), summary: meter.summary() });
+    if (meter.usd() > MAX_RUN_USD * 0.7) {
+      // Stop investigating early and write the guide from what was found, to stay under the cap.
+      const partial = msg.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n\n");
+      emit({ type: "note", text: "Budget guard: stopping research early and writing the guide from what was found." });
+      notes = (partial ? partial + "\n\n" : "") + "(Research stopped early by the budget guard; findings may be incomplete.)";
+      break;
+    }
     messages.push({ role: "assistant", content: msg.content as Anthropic.Beta.Messages.BetaContentBlockParam[] });
 
     if (msg.stop_reason === "refusal") throw new Error("The model declined this request.");
@@ -243,18 +298,10 @@ export async function generateGuide(query: string, emit: (e: AgentEvent) => void
   const openedList = [...opened.entries()].map(([u, t]) => `- [opened] https://${u} — ${t}`).join("\n") || "- (none)";
   const probeList = probes.map((p) => `- [${p.status}] ${p.name}: ${p.method} → ${p.result}`).join("\n") || "- (no probes ran)";
   const managedGuess = composioManagedStatus(query);
-  const writeStream = client.beta.messages.stream(
-    {
-      model: MODEL,
-      max_tokens: 48000,
-      betas: BETAS,
-      fallbacks: "default",
-      system: WRITE_SYSTEM,
-      output_config: { effort: "medium", format: zodOutputFormat(Guide) },
-      messages: [
-        {
-          role: "user",
-          content: `Today's date: ${new Date().toISOString().slice(0, 10)}. origin must be "live".
+  // The Guide schema is too large for constrained decoding ("compiled grammar is too large"),
+  // so the model writes JSON against the schema text and we validate it ourselves,
+  // with one repair pass on failure.
+  const context = `Today's date: ${new Date().toISOString().slice(0, 10)}. origin must be "live".
 Composio managed auth lookup for "${query}": ${managedGuess} (from Composio's managed OAuth directory; "unknown" means not in the managed list — likely bring-your-own-app, but say so cautiously). Composio context: with managed auth Composio supplies a shared OAuth app; developers bring their own app for their own brand on the consent screen, dedicated rate limits, extra scopes, faster polling triggers, or custom instances; with their own app they create an auth config in the Composio dashboard and register the redirect URI shown there.
 
 Pages the agent actually opened:
@@ -264,19 +311,47 @@ Probes that actually ran:
 ${probeList}
 
 Research notes:
-${notes}`,
-        },
-      ],
-    },
-    { signal },
-  );
-  const written = await writeStream.finalMessage();
-  if (written.stop_reason === "refusal") throw new Error("The model declined to write this guide.");
-  if (written.stop_reason === "max_tokens") throw new Error("Guide was too long to finish. Try again.");
-  const text = written.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
-  const parsed = Guide.safeParse(JSON.parse(text));
-  if (!parsed.success) throw new Error("Generated guide did not match the schema: " + parsed.error.issues[0]?.message);
-  const g = parsed.data;
+${notes}`;
+  const system = `${WRITE_SYSTEM}
+
+Output format: return ONLY one JSON object, with no prose and no code fences, that validates against this JSON Schema.
+Every property is required; use null or [] where nothing applies.
+${GUIDE_SCHEMA_TEXT}`;
+
+  async function ask(msgs: Anthropic.Beta.Messages.BetaMessageParam[]) {
+    const res = await client.beta.messages
+      .stream({ model: MODEL, max_tokens: 32000, ...MODEL_OPTS, system, output_config: { effort: EFFORT }, messages: msgs }, { signal })
+      .finalMessage();
+    meter.add(res.usage);
+    emit({ type: "cost", usd: meter.usd(), summary: meter.summary() });
+    if (res.stop_reason === "refusal") throw new Error("The model declined to write this guide.");
+    if (res.stop_reason === "max_tokens") throw new Error("Guide was too long to finish. Try again.");
+    return res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
+  }
+  function tryParse(text: string) {
+    const a = text.indexOf("{");
+    const b = text.lastIndexOf("}");
+    if (a < 0 || b <= a) return { ok: false as const, issues: "No JSON object found in the output." };
+    let raw: unknown;
+    try { raw = JSON.parse(text.slice(a, b + 1)); } catch (e) { return { ok: false as const, issues: `Invalid JSON: ${(e as Error).message}` }; }
+    const r = Guide.safeParse(raw);
+    if (r.success) return { ok: true as const, guide: r.data };
+    return { ok: false as const, issues: r.error.issues.slice(0, 25).map((i) => `${i.path.join(".")}: ${i.message}`).join("\n") };
+  }
+
+  const first = await ask([{ role: "user", content: context }]);
+  let result = tryParse(first);
+  if (!result.ok) {
+    emit({ type: "note", text: "First draft did not match the guide schema; asking the model to repair it." });
+    const repaired = await ask([
+      { role: "user", content: context },
+      { role: "assistant", content: first },
+      { role: "user", content: `That JSON does not validate. Fix these problems and return the complete corrected JSON object only:\n${result.issues}` },
+    ]);
+    result = tryParse(repaired);
+    if (!result.ok) throw new Error("Generated guide did not match the schema after one repair: " + result.issues.split("\n")[0]);
+  }
+  const g = result.guide;
 
   // ---------- Phase 3: check (deterministic) ----------
   emit({ type: "phase", phase: "check", message: "Checking claims against what was actually opened and tested" });
@@ -286,12 +361,15 @@ ${notes}`,
   if (managedGuess === "available") g.composio.managedAuth = "available";
   g.evidence.tests = probes; // only what really ran
   const byId = new Map(g.evidence.sources.map((s) => [s.id, s]));
+  // URLs hit by a live probe count as checked too (the probe saw the real response).
+  const probed = new Set(probes.flatMap((p) => [...p.method.matchAll(/GET (\S+)/g)].map((m) => norm(m[1]))));
+  const checked = (url: string) => opened.has(norm(url)) || probed.has(norm(url));
   let downgraded = 0;
   for (const v of g.evidence.verification) {
     if (v.status !== "confirmed") continue;
     const wasOpened = v.sourceIds.some((id) => {
       const s = byId.get(id);
-      return s && opened.has(norm(s.url));
+      return s && checked(s.url);
     });
     if (!wasOpened) {
       v.status = "unverified";
@@ -300,10 +378,11 @@ ${notes}`,
     }
   }
   for (const s of g.evidence.sources) {
-    const seen = opened.has(norm(s.url)) ? "opened by agent" : searched.has(norm(s.url)) ? "seen in search results only" : "cited from notes, not opened";
+    const seen = opened.has(norm(s.url)) ? "opened by agent" : probed.has(norm(s.url)) ? "probed live by agent" : searched.has(norm(s.url)) ? "seen in search results only" : "cited from notes, not opened";
     s.note = s.note ? `${s.note} · ${seen}` : seen;
   }
   if (downgraded) emit({ type: "note", text: `Downgraded ${downgraded} claim(s) to “unverified” because their sources were never opened.` });
-  emit({ type: "phase", phase: "done", message: "Guide ready" });
+  g.evidence.uncertainties.push(`Generated live by ${MODEL} at ${EFFORT} effort in one pass (${meter.searches} searches, ${opened.size} pages opened, ${probes.length} probes). Not independently audited.`);
+  emit({ type: "phase", phase: "done", message: `Guide ready · ${meter.summary()}` });
   return g;
 }

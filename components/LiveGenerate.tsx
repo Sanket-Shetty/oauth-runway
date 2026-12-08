@@ -31,10 +31,11 @@ export default function LiveGenerate({ query }: { query: string }) {
   const [slug, setSlug] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [cost, setCost] = useState<number | null>(null);
   const started = useRef(false);
 
   async function run(force = false) {
-    setEvents([]); setGuide(null); setSlug(null); setRunning(true); setElapsed(0);
+    setEvents([]); setGuide(null); setSlug(null); setRunning(true); setElapsed(0); setCost(null);
     const t0 = Date.now();
     const timer = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
     try {
@@ -58,6 +59,7 @@ export default function LiveGenerate({ query }: { query: string }) {
           const e = JSON.parse(p.slice(6)) as Ev;
           if (e.type === "existing") { window.location.href = `/guides/${e.slug}`; return; }
           if (e.type === "guide") { setGuide(e.guide); continue; }
+          if (e.type === "cost") { setCost(Number(e.usd)); continue; }
           if (e.type === "saved") setSlug(e.slug);
           setEvents((prev) => [...prev, e]);
         }
@@ -91,7 +93,7 @@ export default function LiveGenerate({ query }: { query: string }) {
           <h1 style={{ marginTop: 6 }}>{query}</h1>
           <p className="muted" style={{ marginTop: 6 }}>
             The agent reads the provider&apos;s docs, makes real requests to its OAuth endpoints, and writes a guide. Then a code check
-            downgrades any claim whose source it didn&apos;t actually open. Takes 2–4 minutes.
+            downgrades any claim whose source it didn&apos;t actually open. Usually takes 1–3 minutes and costs a few cents.
           </p>
         </div>
         <div className="row small">
@@ -100,6 +102,7 @@ export default function LiveGenerate({ query }: { query: string }) {
           <span className="pill neutral">{counts.searches} searches</span>
           <span className="pill neutral">{counts.reads} pages read</span>
           <span className="pill neutral">{counts.tests} live tests</span>
+          {cost !== null && <span className="pill neutral" title="Estimated API cost of this run">≈ ${cost.toFixed(3)}</span>}
         </div>
       </div>
       <div className="panel" style={{ marginTop: 16 }}>

@@ -82,7 +82,6 @@ const raw: [string, string, string, boolean][] = [
   ["Basecamp", "basecamp.com", "Project management", true],
   ["Contentful", "contentful.com", "CMS", true],
   ["Eventbrite", "eventbrite.com", "Events", true],
-  ["Twitch", "twitch.tv", "Social", true],
   // Require your own OAuth app on Composio
   ["Pipedrive", "pipedrive.com", "CRM", false],
   ["Xero", "xero.com", "Accounting", false],
