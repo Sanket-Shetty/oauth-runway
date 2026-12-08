@@ -19,9 +19,14 @@ export const storageMode = () => (kvEnabled() ? "redis" : "filesystem");
 export async function saveGenerated(g: Guide): Promise<void> {
   const body = JSON.stringify(g);
   if (kvEnabled()) {
-    await redis(["SET", `guide:${g.slug}`, body]);
-    await redis(["ZADD", "guides:recent", Date.now(), g.slug]);
-    return;
+    try {
+      await redis(["SET", `guide:${g.slug}`, body]);
+      await redis(["ZADD", "guides:recent", Date.now(), g.slug]);
+      return;
+    } catch (e) {
+      // Never lose a finished (paid-for) guide: keep it on this server copy at least.
+      console.error("guide store:", e instanceof Error ? e.message : e);
+    }
   }
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(path.join(DIR, `${g.slug}.json`), body);
@@ -30,8 +35,8 @@ export async function saveGenerated(g: Guide): Promise<void> {
 export async function loadGenerated(slug: string): Promise<Guide | null> {
   try {
     let raw: string | null = null;
-    if (kvEnabled()) raw = await redis<string | null>(["GET", `guide:${slug}`]);
-    else {
+    if (kvEnabled()) raw = await redis<string | null>(["GET", `guide:${slug}`]).catch(() => null);
+    if (!raw) {
       const f = path.join(DIR, `${slug.replace(/[^a-z0-9-]/g, "")}.json`);
       if (fs.existsSync(f)) raw = fs.readFileSync(f, "utf8");
     }

@@ -6,7 +6,7 @@
 const url = () => process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || "";
 const token = () => process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || "";
 
-export const kvEnabled = () => Boolean(url() && token());
+export const kvEnabled = () => /^https?:\/\//.test(url()) && Boolean(token());
 
 export type Cmd = (string | number)[];
 
