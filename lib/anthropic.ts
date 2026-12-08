@@ -6,5 +6,5 @@ import Anthropic from "@anthropic-ai/sdk";
  */
 export function anthropicClient() {
   const ws = process.env.ANTHROPIC_WORKSPACE_ID?.trim();
-  return new Anthropic(ws ? { defaultHeaders: { "anthropic-workspace-id": ws } } : {});
+  return new Anthropic({ maxRetries: 4, ...(ws ? { defaultHeaders: { "anthropic-workspace-id": ws } } : {}) });
 }

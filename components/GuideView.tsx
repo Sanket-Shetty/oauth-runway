@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Guide } from "@/lib/schema";
 import { decodeProgress, encodeProgress, progressKey, writeIndex } from "@/lib/progress";
+import GuideTimeline from "@/components/GuideTimeline";
 
 const OWNER_LABEL: Record<string, string> = { you: "You", agent: "Agent", provider: "Provider", you_with_agent: "You + agent" };
 const OWNER_COLOR: Record<string, string> = { you: "var(--you)", agent: "var(--agent)", provider: "var(--wait)", you_with_agent: "var(--both)" };
@@ -33,7 +34,7 @@ export function ProgressRing({ pct, size = 64 }: { pct: number; size?: number })
   const r = (size - 8) / 2;
   const c = 2 * Math.PI * r;
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="ring" role="img" aria-label={`${pct}% complete`}>
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="prog-ring" role="img" aria-label={`${pct}% complete`}>
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line)" strokeWidth="6" />
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={pct === 100 ? "var(--easy)" : "var(--accent)"} strokeWidth="6" strokeLinecap="round"
         strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: "stroke-dashoffset .5s ease" }} />
@@ -207,7 +208,7 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
           <p style={{ fontSize: "1.1rem", marginTop: 6, fontWeight: 550 }}>{g.verdict.headline}</p>
           {!plain && <p className="muted" style={{ marginTop: 8 }}>{g.summary}</p>}
         </div>
-        <div className="stack no-print" style={{ alignItems: "flex-end", display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="g-actions no-print">
           <div className="seg-ctl" role="group" aria-label="View">
             <button className={!plain ? "on" : ""} onClick={() => changeMode("dev")} aria-pressed={!plain}>Developer</button>
             <button className={plain ? "on" : ""} onClick={() => changeMode("plain")} aria-pressed={plain}>Plain English</button>
@@ -325,6 +326,10 @@ export default function GuideView({ g, shareUrl, mdUrl }: { g: Guide; shareUrl?:
           <p className="small" style={{ marginTop: 6 }}><b>Composio:</b> {g.composio.note}</p>
         </details>
       </div>
+
+      <section className="timeline-wrap" aria-label="Projected timeline">
+        <GuideTimeline g={g} done={done} />
+      </section>
 
       <div className="tabs no-print" role="tablist">
         {tabs.map(([id, label, c]) => (

@@ -12,6 +12,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod/v4";
 import { Guide } from "./schema";
+import { parseGuide } from "./guide-parse";
+import { saveFailedDraft } from "./store";
 
 const GUIDE_SCHEMA_TEXT = JSON.stringify(z.toJSONSchema(Guide));
 import { probeAuthorize, probeDiscovery, probePage, type ProbeResult } from "./probes";
@@ -250,7 +252,8 @@ export async function generateGuide(query: string, emit: (e: AgentEvent) => void
         else emit({ type: "note", text: `A page could not be fetched (${c?.error_code ?? "error"}).` });
       } else if (b.type === "text" && b.text?.trim()) {
         const t = b.text.trim();
-        if (t.length < 600) emit({ type: "note", text: t });
+        // Skip citation fragments (".", short clauses); show only substantive notes.
+        if (t.length >= 60 && t.length < 600 && /^[A-Z#*-]/.test(t)) emit({ type: "note", text: t });
       }
     });
     const msg = await stream.finalMessage();
@@ -291,7 +294,31 @@ export async function generateGuide(query: string, emit: (e: AgentEvent) => void
     notes = msg.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n\n");
     break;
   }
-  if (!notes.trim()) throw new Error("Investigation ended without notes. Try again or rephrase the app name.");
+  if (!notes.trim() && meter.usd() <= MAX_RUN_USD * 0.7) {
+    // The loop ran out of turns mid-research: ask for the notes with tools switched off.
+    emit({ type: "note", text: "Wrapping up research and writing notes from what was found." });
+    try {
+      const wrap = await client.beta.messages
+        .stream(
+          {
+            model: MODEL, max_tokens: 8000, ...MODEL_OPTS, system: INVESTIGATE_SYSTEM, output_config: { effort: EFFORT },
+            tools: [...WEB_TOOLS, ...probeTools], tool_choice: { type: "none" },
+            messages: [...messages, { role: "user", content: "Stop researching now. Write your final research notes from everything gathered so far, marking anything unconfirmed." }],
+          },
+          { signal },
+        )
+        .finalMessage();
+      meter.add(wrap.usage);
+      emit({ type: "cost", usd: meter.usd(), summary: meter.summary() });
+      notes = wrap.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n\n");
+    } catch (e) {
+      if (signal?.aborted) throw e;
+    }
+  }
+  if (!notes.trim()) {
+    if (opened.size === 0 && probes.length === 0) throw new Error("The agent could not find information about this app. Check the spelling, or enter its website (e.g. airtable.com).");
+    notes = "(The investigation produced no written notes. Base the guide only on the opened pages and probe results listed above; set confidence to low and list what is unknown.)";
+  }
 
   // ---------- Phase 2: write ----------
   emit({ type: "phase", phase: "write", message: "Writing the guide from the evidence" });
@@ -316,6 +343,7 @@ ${notes}`;
 
 Output format: return ONLY one JSON object, with no prose and no code fences, that validates against this JSON Schema.
 Every property is required; use null or [] where nothing applies.
+JSON rules: escape every double quote inside a string value as \\" (or use single quotes in prose instead), escape newlines inside strings as \\n, no trailing commas, no comments. Use the exact lowercase enum values from the schema.
 ${GUIDE_SCHEMA_TEXT}`;
 
   async function ask(msgs: Anthropic.Beta.Messages.BetaMessageParam[]) {
@@ -325,32 +353,32 @@ ${GUIDE_SCHEMA_TEXT}`;
     meter.add(res.usage);
     emit({ type: "cost", usd: meter.usd(), summary: meter.summary() });
     if (res.stop_reason === "refusal") throw new Error("The model declined to write this guide.");
-    if (res.stop_reason === "max_tokens") throw new Error("Guide was too long to finish. Try again.");
+    // A guide cut off by max_tokens is still worth parsing: jsonrepair closes the open structures.
+    if (res.stop_reason === "max_tokens") emit({ type: "note", text: "The draft hit the length limit; repairing the truncated JSON." });
     return res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
   }
-  function tryParse(text: string) {
-    const a = text.indexOf("{");
-    const b = text.lastIndexOf("}");
-    if (a < 0 || b <= a) return { ok: false as const, issues: "No JSON object found in the output." };
-    let raw: unknown;
-    try { raw = JSON.parse(text.slice(a, b + 1)); } catch (e) { return { ok: false as const, issues: `Invalid JSON: ${(e as Error).message}` }; }
-    const r = Guide.safeParse(raw);
-    if (r.success) return { ok: true as const, guide: r.data };
-    return { ok: false as const, issues: r.error.issues.slice(0, 25).map((i) => `${i.path.join(".")}: ${i.message}`).join("\n") };
-  }
+  const fallback = { name: query.replace(/^https?:\/\//, "").replace(/\/.*$/, ""), website: query };
+  const report = (repairs: string[]) => {
+    if (repairs.length) emit({ type: "note", text: `Auto-fixed the draft: ${repairs.slice(0, 4).join("; ")}${repairs.length > 4 ? ` (+${repairs.length - 4} more)` : ""}.` });
+  };
 
   const first = await ask([{ role: "user", content: context }]);
-  let result = tryParse(first);
+  let result = parseGuide(first, fallback);
   if (!result.ok) {
-    emit({ type: "note", text: "First draft did not match the guide schema; asking the model to repair it." });
+    emit({ type: "note", text: "First draft could not be used as is; asking the model to fix it." });
     const repaired = await ask([
       { role: "user", content: context },
       { role: "assistant", content: first },
-      { role: "user", content: `That JSON does not validate. Fix these problems and return the complete corrected JSON object only:\n${result.issues}` },
+      { role: "user", content: `That output cannot be used. Problems:\n${result.issues}\nReturn the complete corrected guide as one valid JSON object only. Escape double quotes inside strings.` },
     ]);
-    result = tryParse(repaired);
-    if (!result.ok) throw new Error("Generated guide did not match the schema after one repair: " + result.issues.split("\n")[0]);
+    const second = parseGuide(repaired, fallback);
+    if (!second.ok) {
+      await saveFailedDraft(query, [first, repaired]);
+      throw new Error("The agent could not produce a usable guide for this app. Try again, or try the app's website instead of its name.");
+    }
+    result = second;
   }
+  report(result.repairs);
   const g = result.guide;
 
   // ---------- Phase 3: check (deterministic) ----------

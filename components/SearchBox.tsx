@@ -25,7 +25,7 @@ export default function SearchBox({ items, examples }: { items: Item[]; examples
         <button className="btn primary" type="submit">Get guide</button>
       </form>
       {matches.length > 0 && (
-        <div className="panel" style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, right: 0, zIndex: 10, boxShadow: "0 8px 24px rgba(0,0,0,0.08)" }}>
+        <div className="panel search-pop">
           {matches.map((m) => (
             <button key={m.slug} className="cat-item" style={{ width: "100%", border: 0, borderBottom: "1px solid var(--line)", borderRadius: 0, cursor: "pointer", font: "inherit" }}
               onClick={() => router.push(m.ready ? `/guides/${m.slug}` : `/generate?q=${encodeURIComponent(m.name)}`)}>

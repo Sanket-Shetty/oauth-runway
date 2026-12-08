@@ -72,3 +72,15 @@ export async function recentGenerated(limit = 12): Promise<{ slug: string; name:
     return [];
   }
 }
+
+/** Keep the raw drafts of a failed write locally (never in Redis) so the failure can be debugged. */
+export async function saveFailedDraft(query: string, drafts: string[]): Promise<void> {
+  try {
+    const dir = process.env.VERCEL ? "/tmp/oauth-runway-failed" : path.join(process.cwd(), ".data/failed");
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `${query.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}-${Date.now()}.txt`;
+    fs.writeFileSync(path.join(dir, name), drafts.map((d, i) => `===== draft ${i + 1} =====\n${d}`).join("\n\n"));
+  } catch {
+    /* best effort */
+  }
+}

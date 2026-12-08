@@ -25,6 +25,8 @@ npm run dev                  # http://localhost:3100
 Library guides work without a key. Other scripts:
 
 - `npm run validate`: schema-check every guide and verify each `sourceId` points at a real source.
+- `npm run test:parse`: feed the guide parser every guide with 8 kinds of corruption (unescaped quotes, prose around the JSON, trailing commas, truncation, wrong enum casing, missing fields, all at once) plus junk inputs. No API calls.
+- `npm run test:timeline`: check the duration parser behind the projected timeline against real duration strings.
 - `npm run probe`: re-run the live endpoint probes for the library.
 - `npm run typecheck`
 - `npm run check-key`: one tiny Haiku call (16 output tokens) to confirm the key in `.env.local` works and has credits.
@@ -42,6 +44,9 @@ Measured on Haiku 5.5 at low effort:
 |---|---|---|---|---|
 | Notion | 71 s | ≈ $0.034 | 67K / 15K | 2 |
 | Xero | ~85 s | ≈ $0.058 | 88K / 18K | 4 |
+| Airtable | not recorded | ≈ $0.045 | not recorded | not recorded |
+
+The Airtable run is the regression check for a failure seen earlier. That earlier run ended with "Invalid JSON … position 20483": the model left a quote unescaped, and the one repair pass failed too. Since the fix, the Airtable run produces a 5-stage, 12-step guide with 4 probes.
 
 **Deploy:** any Node host works, and Vercel needs no config. Set `ANTHROPIC_API_KEY`. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` so live-generated guides keep their share links. The generate route streams for up to 300 s.
 
@@ -53,6 +58,9 @@ Measured on Haiku 5.5 at low effort:
 | Catalog of 100 OAuth apps, with Composio managed-auth status. Any app without a guide generates live | `lib/catalog.ts` |
 | Live agent: investigate → write → deterministic check | `lib/agent.ts`, `app/api/generate` |
 | Progress tracking: a status board per guide (who's up next, % done, a tracker per stage), a sticky progress bar, and a share link that encodes progress in the URL (`?progress=…`). The home page lists every integration in progress. All of it is stored in the browser only | `components/GuideView.tsx`, `lib/progress.ts`, `components/HomeSections.tsx` |
+| Projected timeline: each stage becomes a bar on a calendar, starting today and running back to back. Bars are coloured by who does the work and fill as steps are checked off. The final stage is a milestone. A small parser turns duration text such as "3-5 business days" or "Up to 10 business days + up to 10 weeks" into days | `components/GuideTimeline.tsx`, `components/ui/project-timeline.tsx`, `lib/timeline.ts` |
+| Robust guide parsing. Model output passes through these stages in order:<br>1. JSON repair (`jsonrepair`)<br>2. normalisation: enum synonyms, type coercion, defaults<br>3. dropping invalid items<br>4. the zod schema<br>Only after all four can a single model repair pass run. Failed drafts are saved to `.data/failed/` for debugging, and the user sees a plain-language error | `lib/guide-parse.ts`, `lib/agent.ts` |
+| UI built with Tailwind v4 and the shadcn layout (`components/ui`, `lib/utils.ts` `cn()`):<br>- light/dark theme, saved per browser and applied before first paint<br>- animated "How it works" bento on the home page<br>Tailwind runs through the Turbopack loader without Preflight, so it adds utilities without resetting the app's own styles | `app/globals.css`, `components/ThemeToggle.tsx`, `components/HowItWorks.tsx`, `components/ui/` |
 | Developer / Plain English view: the plain view explains the process for non-developers and hides scopes, config and evidence detail | `components/GuideView.tsx` |
 | Live run tracker: 4 phases with an estimated progress bar and time left, plus the activity log and a cost meter | `components/LiveGenerate.tsx` |
 | Credential-free probes: authorize endpoint, discovery metadata, console login wall | `lib/probes.ts` |
@@ -150,4 +158,5 @@ Notable corrections, mostly where common belief or older docs are now wrong:
 - **No provider approvals were completed.** No paid tiers were bought and no security assessments run. Probes only reach what an anonymous request can see. Several providers (Slack, Microsoft, Shopify) reject an unknown client only after the user signs in, so those probes are "inconclusive" by design.
 - **Live guides are shallower than library guides.** They get one investigation pass and no separate audit. On the cheap Haiku/low-effort setting the agent opens only a few pages. The code check then marks most claims "unverified" rather than "confirmed": in the Xero demo, all 6 claims were "unverified". That label is honest but thin. Treat wait-time estimates as a starting point, and set a larger model or effort for deeper guides.
 - **Storage and rate limits are demo-grade.** Without Redis, generated guides live on local disk (or per-instance `/tmp` on serverless). The per-IP rate limit is in-memory.
+- **The projected timeline is an estimate built on top of estimates.** It assumes stages run one after another, takes the midpoint of each range, and takes the longest option when a stage lists alternatives. Review rounds that bounce back are not modelled. Each bar's detail panel shows the guide's original duration text.
 - **Guides go stale.** Every guide is dated, and the remedy is to re-run the agent.
