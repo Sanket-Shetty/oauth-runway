@@ -1,0 +1,800 @@
+{
+  "slug": "x-twitter",
+  "name": "X (Twitter)",
+  "website": "https://x.com",
+  "category": "Social media",
+  "generatedAt": "2026-12-08",
+  "origin": "library",
+  "summary": "No provider review is involved, but you pay before anything works. Since Feb 6, 2026 the self-serve X API is pay-per-use: you buy prepaid credits (a verified phone number is required), and there is no free tier for new developers. Every call, including the GET /2/users/me check after OAuth, uses up credits. Creating and configuring an app takes under an hour. After that you are limited by cost and by the self-serve terms: the PPU agreement covers 'a limited number of end-users', beyond which X expects an Enterprise plan. Self-serve apps also can no longer like, follow, quote-post or reply to posts unless the post's author summoned them.",
+  "verdict": {
+    "difficulty": "gated",
+    "headline": "No app review, but you need prepaid credits before your first call; self-serve terms cap you at 'a limited number of end-users'",
+    "firstConnection": "30-60 min (after buying credits)",
+    "production": "Same day (no review)",
+    "handsOnEffort": "45-90 min",
+    "approval": "none",
+    "approvalDetail": "Self-serve OAuth 2.0 apps have no review step. Anyone with an X account can authorize your app as soon as it is set up and funded. Two gates replace review. (1) Money: requests fail with 402 credits-depleted when the balance reaches zero. (2) Terms: the PPU Developer Agreement says self-serve plans are for 'hobbyists, commercial prototyping, initial development, early-stage X product integrations, and supporting applications with a limited number of end-users'. Beyond that scope you must apply for Enterprise, and X may suspend access and require an Enterprise application. 'Limited' is not quantified. Free 'Public Utility' access is granted case by case by the X Dev Platform team, via a request from an approved Exhibit listing.\n\nTimeline: first connection 30-60 min: sign in at console.x.com, accept the agreement, verify a phone, buy credits (any small amount; $5 is the documented auto-recharge minimum), create an app, set up OAuth 2.0, then connect through Composio. Production: Same day: there is no review or verification queue. If your end-user count grows beyond what the PPU agreement calls 'limited', you need Enterprise, which is sales-led with no published timeline.\n\nEffort: 45-90 min including billing setup and a test post/read.\n\nCost: Pay-per-use credits, prepaid, no subscription. Published rates (docs.x.com pricing, Dec 2026): Post read $0.005/resource; User, DM event and follower reads $0.010; owned reads (your own timeline, bookmarks, followers, etc.) $0.001; Post create $0.015, or $0.20 if the Post contains a URL, or $0.010 for a summoned reply; DM create $0.015. Capped at 3M Post reads per billing cycle; above that you need Enterprise. Incentives: $20 free credits after the first credit purchase with a first eligible card, plus a match of the first auto-recharge up to $50. Free credits expire after 3 months. Same-resource reads within a 24h UTC window are deduplicated (a 'soft guarantee'). Legacy Basic ($200/mo) and Pro ($5,000/mo) are closed to new developers.",
+    "cost": "Pay-per-use credits, e.g. $0.015 per post"
+  },
+  "composio": {
+    "managedAuth": "not_available",
+    "note": "Composio's Twitter toolkit docs say there is no managed OAuth app for Twitter: you must bring your own X developer app (managed credentials were removed in Feb 2026). Create an OAuth 2.0 app of type 'Web App, Automated App or Bot' (confidential) and paste its OAuth 2.0 Client ID and Client Secret into a Composio auth config. The API Key/Secret (OAuth 1.0a consumer keys) will not work. Register the callback URL your Composio auth config shows as a Callback URI on the X app. Composio's toolkit page currently shows https://backend.composio.dev/api/v1/auth-apps/add, but copy it from your dashboard and make sure it matches exactly. Trim the default scope list to what you need, and keep offline.access, or connections die after 2 hours. API usage made through Composio is billed to your X credit balance."
+  },
+  "config": {
+    "consoleUrl": "https://console.x.com",
+    "docsUrl": "https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/authorization-code",
+    "authorizeUrl": "https://x.com/i/oauth2/authorize",
+    "tokenUrl": "https://api.x.com/2/oauth2/token",
+    "pkce": "required",
+    "refreshTokens": "Access token: 2 hours (expires_in 7200). A refresh token is issued only if offline.access was requested. Refresh tokens are single-use and rotate: each refresh returns a new refresh_token and invalidates the old one. Serialize refreshes per user and persist the new token before using the new access token. Refresh tokens last about 6 months. Auth codes expire 30 seconds after issue. X keeps a single live OAuth grant per (app, user), so a second client signing in the same user with the same app revokes the first client's tokens. Confidential clients authenticate to the token endpoint with HTTP Basic (client_secret_basic); client_secret_post is rejected. Public clients send client_id in the body with no secret (auth method 'none').",
+    "redirectUri": "Callback URIs must be allowlisted in the app's User authentication settings and match exactly, including scheme and trailing slash. Maximum 10 per app. Use https in production. For local development use http://127.0.0.1, not localhost (per the Apps doc). Non-web schemes such as javascript:, data:, file: and mailto: are rejected. A Website URL is also required in the same settings form."
+  },
+  "stages": [
+    {
+      "title": "Create developer account and fund it",
+      "owner": "you",
+      "duration": "15-30 min",
+      "isWait": false,
+      "summary": "Sign in to the new Developer Console with an X account, accept the Developer Agreement, describe your use case, verify a phone and buy credits. Without credits every API call returns 402.",
+      "steps": [
+        {
+          "text": "Sign in at console.x.com with the X account that should own the app (preferably a company account, not a personal one)",
+          "owner": "you",
+          "detail": "The old developer.x.com/en/portal URLs now redirect to a login wall; console.x.com is the current console (launched Feb 6, 2026).",
+          "url": "https://console.x.com",
+          "sourceIds": [
+            "s4",
+            "s5",
+            "s8"
+          ]
+        },
+        {
+          "text": "Complete the profile ('how you'll use the API') and accept the Developer Agreement and Policy",
+          "owner": "you_with_agent",
+          "detail": "Use-case text: have the agent draft it (see drafts). Name the specific endpoints and that end users authorize your app via OAuth 2.0.",
+          "url": "https://docs.x.com/x-api/getting-started/getting-access",
+          "sourceIds": [
+            "s5",
+            "s13"
+          ]
+        },
+        {
+          "text": "Verify a phone number and purchase credits; set a spending limit and optionally auto-recharge",
+          "owner": "you",
+          "detail": "The PPU agreement says a verified phone number is required to buy credits. Billing → Credits: set a per-cycle Spending limit during development. Auto-recharge has a $5 minimum trigger, at most one top-up per 5 minutes, and pauses at zero or negative balance. The $20 first-purchase and up-to-$50 first-auto-recharge credits apply automatically and expire after 3 months.",
+          "url": "https://console.x.com",
+          "sourceIds": [
+            "s6",
+            "s7",
+            "s13"
+          ]
+        }
+      ],
+      "doneWhen": "The console shows a positive credit balance and an accepted Developer Agreement"
+    },
+    {
+      "title": "Create the app and configure OAuth 2.0",
+      "owner": "you_with_agent",
+      "duration": "10-20 min",
+      "isWait": false,
+      "summary": "Create an app, enable OAuth 2.0 user authentication as a confidential Web App, register the Composio callback, and copy the Client ID and Secret. Make sure the app is in the Pay-per-use package and the Production environment.",
+      "steps": [
+        {
+          "text": "Click New App / Create App and enter name, description and use case",
+          "owner": "you_with_agent",
+          "detail": "The app name and website URL appear as the source label on Posts your app creates. New apps are OAuth 2.0 only: OAuth 1.0a is disabled for them and retires for everyone on March 31, 2027. Create separate apps for dev and prod.",
+          "url": "https://console.x.com",
+          "sourceIds": [
+            "s3",
+            "s1",
+            "s14"
+          ]
+        },
+        {
+          "text": "Confirm the app is assigned to the Pay-per-use package and the Production environment",
+          "owner": "you",
+          "detail": "Otherwise users can log in but API calls fail with client-not-enrolled. This replaces the old v2 'Project' requirement.",
+          "url": "https://console.x.com",
+          "sourceIds": [
+            "s16",
+            "s10"
+          ]
+        },
+        {
+          "text": "In User authentication settings, enable OAuth 2.0 and set Type of App = Web App, Automated App or Bot (confidential client)",
+          "owner": "you",
+          "detail": "Confidential types get a Client Secret and authenticate to the token endpoint with HTTP Basic. Native App and Single Page App are public clients (PKCE only, no secret) and don't fit Composio's server-side flow.",
+          "url": "https://docs.x.com/resources/fundamentals/developer-apps",
+          "sourceIds": [
+            "s3",
+            "s1",
+            "s2"
+          ]
+        },
+        {
+          "text": "Add the Callback URI / Redirect URL exactly as your Composio auth config shows it, and fill in Website URL",
+          "owner": "you_with_agent",
+          "detail": "Exact match, including trailing slash. Maximum 10 callbacks. Composio's docs currently show https://backend.composio.dev/api/v1/auth-apps/add; verify it in your dashboard. Website URL is a required field: use your product's homepage.",
+          "url": "https://docs.x.com/resources/fundamentals/developer-apps#callback-urls",
+          "sourceIds": [
+            "s3",
+            "s17"
+          ]
+        },
+        {
+          "text": "Under Keys and tokens, copy the OAuth 2.0 Client ID and Client Secret into a Composio auth config for Twitter",
+          "owner": "you",
+          "detail": "Use the long OAuth 2.0 Client ID, not the numeric app ID or the API Key. Secrets are shown only once. Client secrets can be rotated with a grace period in the console.",
+          "url": "https://platform.composio.dev",
+          "sourceIds": [
+            "s3",
+            "s17",
+            "s8"
+          ]
+        }
+      ],
+      "doneWhen": "A Composio auth config exists with the X Client ID/Secret, and the callback URI is registered on the X app"
+    },
+    {
+      "title": "First test connection",
+      "owner": "you_with_agent",
+      "duration": "10-15 min",
+      "isWait": false,
+      "summary": "Connect your own X account through Composio and run one read and one write to confirm scopes and billing.",
+      "steps": [
+        {
+          "text": "Set scopes on the auth config: tweet.read users.read offline.access plus only the write scopes you need",
+          "owner": "agent",
+          "detail": "Without offline.access there is no refresh token, so the connection breaks after 2 hours. Don't request follows.write or like.write: following and liking were removed from self-serve plans (Apr 2026), and those scopes are absent from X's published scopes_supported.",
+          "url": "https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/authorization-code#scopes",
+          "sourceIds": [
+            "s1",
+            "s8",
+            "s21"
+          ]
+        },
+        {
+          "text": "Initiate a connection and authorize on x.com with your own account",
+          "owner": "you",
+          "detail": "The authorize page (x.com/i/oauth2/authorize; twitter.com 301-redirects there) asks you to log in first, then shows the consent screen. A bad client ID or callback shows 'Something went wrong — You weren't able to give access to the App'.",
+          "url": null,
+          "sourceIds": [
+            "s16",
+            "p1"
+          ]
+        },
+        {
+          "text": "Call GET /2/users/me and create a test Post",
+          "owner": "agent",
+          "detail": "These calls consume credits (user read ~$0.010; Post create $0.015, or $0.20 with a URL). Replies only succeed if the target post's author @mentioned or quoted the replying account. A Post may contain at most one cashtag.",
+          "url": "https://docs.x.com/x-api/posts/manage-tweets/integrate",
+          "sourceIds": [
+            "s6",
+            "s14"
+          ]
+        }
+      ],
+      "doneWhen": "Composio shows the connection ACTIVE, /2/users/me returns your handle, and the credit balance has decreased"
+    },
+    {
+      "title": "Production",
+      "owner": "you",
+      "duration": "1-2 h setup; ongoing cost monitoring",
+      "isWait": false,
+      "summary": "No review is needed. Production readiness on X is about budget guardrails, token-rotation correctness and staying within the self-serve terms.",
+      "steps": [
+        {
+          "text": "Set spend caps and auto-recharge sized for peak usage",
+          "owner": "you",
+          "detail": "Auto-recharge fires at most once per 5 minutes; bursty usage can still produce 402s. The console shows spend pace and low-runway warnings.",
+          "url": "https://docs.x.com/x-api/getting-started/pricing",
+          "sourceIds": [
+            "s6",
+            "s8"
+          ]
+        },
+        {
+          "text": "Handle 402 credits-depleted, 429 (retry-after) and 403 missing-scopes in the agent and surface them to users",
+          "owner": "agent",
+          "detail": "Since Dec 2, 2026 these errors carry structured fields: billing_url, used/cap, limit_scope/limit_window/retry_after, and missing_scopes.",
+          "url": "https://docs.x.com/x-api/fundamentals/response-codes-and-errors",
+          "sourceIds": [
+            "s10",
+            "s9",
+            "s8"
+          ]
+        },
+        {
+          "text": "Estimate your end-user count against the self-serve scope; contact X about Enterprise if you expect many end users or more than 3M Post reads per month",
+          "owner": "you",
+          "detail": "PPU Agreement sections L/M: self-serve is for a 'limited number of end-users'. Enterprise interest form: https://docs.x.com/forms/enterprise-api-interest",
+          "url": "https://docs.x.com/developer-terms/ppu-agreement",
+          "sourceIds": [
+            "s13",
+            "s6"
+          ]
+        }
+      ],
+      "doneWhen": "External users can connect, the spend cap and alerts are configured, and the Enterprise question has been consciously decided"
+    }
+  ],
+  "requirements": [
+    {
+      "item": "X account plus a verified phone number",
+      "neededFor": "both",
+      "detail": "Console sign-in uses an X account. The PPU agreement requires a verified phone to purchase credits.",
+      "sourceIds": [
+        "s4",
+        "s13"
+      ]
+    },
+    {
+      "item": "Prepaid API credits (payment card)",
+      "neededFor": "both",
+      "detail": "There is no free tier for new developers. Calls with zero balance return 402 credits-depleted. Prepaid cards don't qualify for the $20 incentive.",
+      "sourceIds": [
+        "s6",
+        "s7",
+        "s10",
+        "s8"
+      ]
+    },
+    {
+      "item": "App in the Pay-per-use package and Production environment",
+      "neededFor": "both",
+      "detail": "Otherwise API calls return client-not-enrolled.",
+      "sourceIds": [
+        "s16"
+      ]
+    },
+    {
+      "item": "Website URL and an exact-match callback URI on the app",
+      "neededFor": "both",
+      "detail": "Both are set in User authentication settings. The website appears as the Post source label.",
+      "sourceIds": [
+        "s3",
+        "s14"
+      ]
+    },
+    {
+      "item": "Enterprise plan for large-scale use",
+      "neededFor": "production",
+      "detail": "Needed above 3M Post reads per cycle, or when serving more than a 'limited number of end-users' under the PPU agreement. Sales-led; pricing not published.",
+      "sourceIds": [
+        "s6",
+        "s13"
+      ]
+    }
+  ],
+  "scopes": [
+    {
+      "scope": "tweet.read",
+      "purpose": "Read Posts the user can see, including protected accounts they follow",
+      "tier": "basic",
+      "triggersReview": false,
+      "note": "Billed per Post returned ($0.005; $0.001 for owned reads)"
+    },
+    {
+      "scope": "users.read",
+      "purpose": "Read profiles; required with tweet.read for GET /2/users/me",
+      "tier": "basic",
+      "triggersReview": false,
+      "note": null
+    },
+    {
+      "scope": "offline.access",
+      "purpose": "Issue a refresh token so the connection survives the 2-hour access token",
+      "tier": "basic",
+      "triggersReview": false,
+      "note": "Essential for agents; refresh tokens are single-use and rotate"
+    },
+    {
+      "scope": "tweet.write",
+      "purpose": "Create and delete Posts",
+      "tier": "basic",
+      "triggersReview": false,
+      "note": "$0.015/Post, $0.20 if the Post contains a URL. Self-serve replies only work when the target author summoned the account"
+    },
+    {
+      "scope": "media.write",
+      "purpose": "Upload images or video to attach to Posts",
+      "tier": "basic",
+      "triggersReview": false,
+      "note": null
+    },
+    {
+      "scope": "dm.read",
+      "purpose": "Read the user's Direct Messages",
+      "tier": "basic",
+      "triggersReview": false,
+      "note": "DM event reads cost $0.010 each; rate limit is 15 requests/15 min per user. Legacy DMs are migrating to the encrypted X Chat API"
+    },
+    {
+      "scope": "dm.write",
+      "purpose": "Send Direct Messages on the user's behalf",
+      "tier": "basic",
+      "triggersReview": false,
+      "note": "Subject to dm-safety-rejected/limited 403s; 15 per 15 min and 1,440 per 24h per user"
+    },
+    {
+      "scope": "like.write / follows.write",
+      "purpose": "Like or follow on the user's behalf",
+      "tier": "gated",
+      "triggersReview": false,
+      "note": "Removed from all self-serve tiers (Apr 2026 changelog); not listed in X's OAuth discovery scopes_supported. Enterprise only"
+    }
+  ],
+  "blockers": [
+    {
+      "title": "Authorize page error after login",
+      "likelihood": "common",
+      "symptom": "Browser shows \"Something went wrong — You weren't able to give access to the App\"",
+      "whatToDo": "Make sure you are using the OAuth 2.0 Client ID (not the API Key or numeric app ID), that OAuth 2.0 is enabled in User authentication settings, and that the redirect_uri matches a registered Callback URI exactly, including trailing slash and 127.0.0.1 vs localhost.",
+      "sourceIds": [
+        "s16",
+        "s3",
+        "s15"
+      ]
+    },
+    {
+      "title": "App not in the right package/environment",
+      "likelihood": "common",
+      "symptom": "403 with type .../client-not-enrolled or .../client-forbidden after a successful login. Older apps may instead see: \"When authenticating requests to the Twitter API v2 endpoints, you must use keys and tokens from a Twitter developer App that is attached to a Project\"",
+      "whatToDo": "In console.x.com, move the app to Pay-per-use + Production. For legacy apps, attach the app to a Project. Then reconnect.",
+      "sourceIds": [
+        "s16",
+        "s10"
+      ]
+    },
+    {
+      "title": "Out of credits",
+      "likelihood": "common",
+      "symptom": "HTTP 402 Payment Required, type .../credits-depleted, with billing_url https://console.x.com",
+      "whatToDo": "Top up credits. Size the auto-recharge so one top-up covers more than 5 minutes of peak usage. A slightly negative balance blocks all calls until covered.",
+      "sourceIds": [
+        "s10",
+        "s6"
+      ]
+    },
+    {
+      "title": "Connection dies after ~2 hours or refresh fails",
+      "likelihood": "common",
+      "symptom": "401 Unauthorized on API calls; refresh returns 400 invalid_request/invalid_grant",
+      "whatToDo": "Request offline.access, reconnect, and persist the rotated refresh token on every refresh. Avoid concurrent refreshes, and don't connect the same user to the same app from two clients: there is one live grant per (app, user).",
+      "sourceIds": [
+        "s1",
+        "s12",
+        "s15"
+      ]
+    },
+    {
+      "title": "Token exchange rejects confidential client",
+      "likelihood": "occasional",
+      "symptom": "400 invalid_client / unauthorized_client at https://api.x.com/2/oauth2/token",
+      "whatToDo": "Send client credentials as HTTP Basic (client_secret_basic). X rejects client_secret_post. Also check that the auth code is exchanged within 30 seconds.",
+      "sourceIds": [
+        "s2",
+        "s15",
+        "p3"
+      ]
+    },
+    {
+      "title": "Write actions blocked by self-serve policy",
+      "likelihood": "common",
+      "symptom": "Reply requests rejected; like/follow/quote endpoints unavailable; Posts with more than one cashtag rejected",
+      "whatToDo": "Only reply when the target author @mentioned or quoted the account. Don't build like/follow/quote features on self-serve. Enterprise is exempt from these rules.",
+      "sourceIds": [
+        "s14",
+        "s8"
+      ]
+    },
+    {
+      "title": "Missing scope on a token",
+      "likelihood": "occasional",
+      "symptom": "403 .../missing-scopes with a missing_scopes array",
+      "whatToDo": "Add the scope to the Composio auth config and have the user reconnect. Existing tokens never gain scopes.",
+      "sourceIds": [
+        "s10",
+        "s17"
+      ]
+    }
+  ],
+  "nuances": [
+    {
+      "text": "The authorize host is x.com/i/oauth2/authorize; twitter.com/i/oauth2/authorize 301-redirects there. The token and API host is api.x.com. Some error payloads still use api.twitter.com problem-type URIs.",
+      "sourceIds": [
+        "p1",
+        "p2",
+        "p5"
+      ]
+    },
+    {
+      "text": "X's discovery metadata advertises code_challenge_methods_supported: [\"S256\"] only, even though the reference docs still say 'S256 OR plain' and use plain in examples. Use S256.",
+      "sourceIds": [
+        "p2",
+        "s1"
+      ]
+    },
+    {
+      "text": "Rate limits no longer vary by tier for self-serve. They are per endpoint, per app and per user (e.g. POST /2/tweets: 100/15 min per user, 10,000/24h per app; GET /2/users/me: 75/15 min per user; DM reads: 15/15 min per user). Money is the real limiter.",
+      "sourceIds": [
+        "s9"
+      ]
+    },
+    {
+      "text": "Projects are no longer part of the documented signup flow. The new console uses apps assigned to a package (Pay-per-use) and an environment (Production). 'Project Access' still appears for Ads API access.",
+      "sourceIds": [
+        "s4",
+        "s5",
+        "s16",
+        "s15"
+      ]
+    },
+    {
+      "text": "OAuth 1.0a is disabled for new apps and retires March 31, 2027. Existing OAuth 1.0a user tokens can be exchanged for OAuth 2.0 tokens without re-consent (token-exchange grant).",
+      "sourceIds": [
+        "s11",
+        "s12",
+        "s8"
+      ]
+    },
+    {
+      "text": "Purchases earn up to 20% back as xAI API credits (0% under $200 per cycle, 20% at $1,000+), if you link your xAI team in the console.",
+      "sourceIds": [
+        "s6"
+      ]
+    }
+  ],
+  "handoff": {
+    "agentCanDo": [
+      "Draft the use-case description and app description",
+      "Generate the exact scope list and Composio auth-config values",
+      "Check the callback URI string for exact match (scheme, host, trailing slash)",
+      "Estimate monthly credit spend from expected reads/writes using the published rates",
+      "Implement retry/refresh handling for 402, 429 retry-after, 403 missing-scopes and single-use refresh tokens",
+      "Run test reads and Posts once a connection exists, and verify the credit decrement"
+    ],
+    "youMustDo": [
+      "Sign in to console.x.com and accept the Developer Agreement and PPU Agreement",
+      "Verify a phone number, add a card, and buy credits; set the spending limit and auto-recharge",
+      "Create the app, set Type of App, the callback URI and Website URL, and confirm Pay-per-use + Production",
+      "Copy the Client ID/Secret into Composio (secrets are shown once)",
+      "Authorize the first test connection with your X account",
+      "Decide whether your user scale requires contacting X for Enterprise"
+    ]
+  },
+  "drafts": [
+    {
+      "title": "Developer Console use-case description",
+      "usedWhere": "console.x.com profile 'how you'll use the API' and New App use case field",
+      "content": "{{YourProduct}} is an AI assistant that lets each user connect their own X account via OAuth 2.0 (Authorization Code with PKCE) and act only on their explicit instruction. We use: GET /2/users/me to identify the connected account; GET /2/users/:id/tweets and /mentions to summarize the user's own activity; POST /2/tweets to publish Posts the user has reviewed and approved; media upload for attached images. We do not automate likes, follows, bulk replies or unsolicited mentions; replies are only sent where the original author summoned the account. We don't sell or redistribute X content, we don't use it to train models, and we delete stored data when a user disconnects. Contact: {{SupportEmail}}."
+    },
+    {
+      "title": "App description",
+      "usedWhere": "New App → Description (also informs the consent screen)",
+      "content": "{{YourProduct}} helps you draft, schedule and publish Posts and review your mentions from one assistant. You approve every Post before it goes live. Disconnect at any time from X Settings → Security and account access → Apps and sessions."
+    },
+    {
+      "title": "Enterprise inquiry",
+      "usedWhere": "https://docs.x.com/forms/enterprise-api-interest",
+      "content": "We run {{YourProduct}}, a multi-tenant AI assistant where each end user connects their own X account via OAuth 2.0. Today we serve {{N}} connected users on pay-per-use, with about {{reads}} Post reads and {{writes}} Post creates per month. We expect {{N2}} users within {{months}} months. Section L of the PPU agreement limits self-serve to a limited number of end-users, so we'd like to understand Enterprise pricing and terms for this growth, including user-context write limits and DM access. App ID: {{AppId}}. Contact: {{Name}}, {{Email}}."
+    }
+  ],
+  "evidence": {
+    "confidence": "high",
+    "sources": [
+      {
+        "id": "s1",
+        "title": "OAuth 2.0 Authorization Code Flow with PKCE (reference)",
+        "url": "https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/authorization-code",
+        "kind": "official_docs",
+        "note": "Authorize/token URLs, 2h access token, offline.access, scope table, client types, 30s auth code, exact-match redirect"
+      },
+      {
+        "id": "s2",
+        "title": "OAuth 2.0 user access token how-to",
+        "url": "https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token",
+        "kind": "official_docs",
+        "note": "Basic auth header for confidential clients; token and refresh request formats"
+      },
+      {
+        "id": "s3",
+        "title": "Apps",
+        "url": "https://docs.x.com/resources/fundamentals/developer-apps",
+        "kind": "official_docs",
+        "note": "App types, OAuth 1.0a disabled for new apps, callback URL rules (exact match, max 10, 127.0.0.1)"
+      },
+      {
+        "id": "s4",
+        "title": "Developer Console",
+        "url": "https://docs.x.com/resources/fundamentals/developer-portal",
+        "kind": "official_docs",
+        "note": "console.x.com signup steps; credit-based billing"
+      },
+      {
+        "id": "s5",
+        "title": "Getting access",
+        "url": "https://docs.x.com/x-api/getting-started/getting-access",
+        "kind": "official_docs",
+        "note": "Sign in, describe usage, accept Developer Agreement, create app"
+      },
+      {
+        "id": "s6",
+        "title": "X API pay-per-usage pricing and credits",
+        "url": "https://docs.x.com/x-api/getting-started/pricing",
+        "kind": "official_docs",
+        "note": "Per-resource rates, 3M Post read cap, auto-recharge, spend limits, xAI credit rewards"
+      },
+      {
+        "id": "s7",
+        "title": "Free credit incentives",
+        "url": "https://docs.x.com/x-api/getting-started/free-credits",
+        "kind": "official_docs",
+        "note": "$20 first purchase + up to $50 auto-recharge match; 3-month expiry"
+      },
+      {
+        "id": "s8",
+        "title": "X Developer Platform changelog",
+        "url": "https://docs.x.com/changelog",
+        "kind": "official_docs",
+        "note": "Feb 6 2026 PPU launch; Feb 23 summoned-replies rule; Apr 2026 price change and removal of likes/follows/quotes from self-serve; Dec 2026 structured errors"
+      },
+      {
+        "id": "s9",
+        "title": "X API Rate Limits",
+        "url": "https://docs.x.com/x-api/fundamentals/rate-limits",
+        "kind": "official_docs",
+        "note": "Per-endpoint per-app/per-user limits; 429 body format"
+      },
+      {
+        "id": "s10",
+        "title": "Response Codes & Errors",
+        "url": "https://docs.x.com/x-api/fundamentals/response-codes-and-errors",
+        "kind": "official_docs",
+        "note": "client-forbidden, missing-scopes, credits-depleted (402), usage-capped"
+      },
+      {
+        "id": "s11",
+        "title": "OAuth FAQ",
+        "url": "https://docs.x.com/resources/fundamentals/authentication/faq",
+        "kind": "official_docs",
+        "note": "OAuth 1.0a disabled for new apps; retirement March 31, 2027"
+      },
+      {
+        "id": "s12",
+        "title": "Migrating OAuth 1.0a user tokens to OAuth 2.0",
+        "url": "https://docs.x.com/fundamentals/authentication/oauth-2-0/oauth-1-0a-token-exchange",
+        "kind": "official_docs",
+        "note": "Access token 2h; refresh token ~6 months, single-use, rotates"
+      },
+      {
+        "id": "s13",
+        "title": "X Developer PPU Agreement",
+        "url": "https://docs.x.com/developer-terms/ppu-agreement",
+        "kind": "provider_policy",
+        "note": "Verified phone required to buy credits; self-serve limited to 'a limited number of end-users' (sections J, L, M)"
+      },
+      {
+        "id": "s14",
+        "title": "Manage Posts integration guide",
+        "url": "https://docs.x.com/x-api/posts/manage-tweets/integrate",
+        "kind": "official_docs",
+        "note": "Self-serve reply/summon restriction, 1 cashtag limit, source label = app name + website"
+      },
+      {
+        "id": "s15",
+        "title": "X Ads MCP setup",
+        "url": "https://docs.x.com/x-ads-api/mcp",
+        "kind": "official_docs",
+        "note": "Type of app / Website URL fields; client_secret_post rejected; single live grant per (app, user)"
+      },
+      {
+        "id": "s16",
+        "title": "X MCP server docs (troubleshooting table)",
+        "url": "https://docs.x.com/tools/mcp",
+        "kind": "official_docs",
+        "note": "'Something went wrong — You weren't able to give access to the App' cause; client-not-enrolled → Pay-per-use + Production"
+      },
+      {
+        "id": "s17",
+        "title": "Composio Twitter toolkit",
+        "url": "https://docs.composio.dev/toolkits/twitter",
+        "kind": "composio_docs",
+        "note": "No managed OAuth app; bring own Web App/Bot client; callback must match auth config"
+      },
+      {
+        "id": "s18",
+        "title": "Postproxy: X API pricing 2026",
+        "url": "https://postproxy.dev/blog/x-api-pricing-2026/",
+        "kind": "community",
+        "note": "Basic/Pro closed to new signups; Free tier discontinued for new devs"
+      },
+      {
+        "id": "s19",
+        "title": "X legacy Basic API plans moving to pay-per-use (May 2026)",
+        "url": "https://www.simpmusic.org/blogs/x-legacy-basic-api-plans-moving-to-pay-per-use",
+        "kind": "community",
+        "note": "Reports automatic Basic→PPU migration after June 1, 2026 (official devcommunity post returned 403 to our fetch)"
+      },
+      {
+        "id": "s20",
+        "title": "Developer Exhibit / Public Utility",
+        "url": "https://docs.x.com/exhibit",
+        "kind": "official_docs",
+        "note": "Public Utility free credits requested from a live Exhibit listing; X team decides"
+      },
+      {
+        "id": "p1",
+        "title": "Probe: authorize endpoint",
+        "url": "https://x.com/i/oauth2/authorize",
+        "kind": "probe",
+        "note": "Live; twitter.com redirects here"
+      },
+      {
+        "id": "p2",
+        "title": "Probe: OAuth authorization server metadata",
+        "url": "https://api.x.com/.well-known/oauth-authorization-server",
+        "kind": "probe",
+        "note": "S256 only; token auth methods none + client_secret_basic; scopes_supported list"
+      },
+      {
+        "id": "p3",
+        "title": "Probe: token endpoint",
+        "url": "https://api.x.com/2/oauth2/token",
+        "kind": "probe",
+        "note": "invalid_client error format"
+      },
+      {
+        "id": "p5",
+        "title": "Probe: GET /2/users/me",
+        "url": "https://api.x.com/2/users/me",
+        "kind": "probe",
+        "note": "401 without auth; 403 unsupported-authentication with a non-user bearer"
+      },
+      {
+        "id": "s21",
+        "title": "OAuth protected resource metadata (api.x.com)",
+        "url": "https://api.x.com/.well-known/oauth-protected-resource",
+        "kind": "probe",
+        "note": "scopes_supported excludes follows.write, like.write, mute.write, tweet.moderate.write"
+      }
+    ],
+    "tests": [
+      {
+        "name": "OAuth discovery metadata",
+        "method": "curl -s https://api.x.com/.well-known/oauth-authorization-server",
+        "result": "HTTP 200. authorization_endpoint https://x.com/i/oauth2/authorize; token_endpoint https://api.x.com/2/oauth2/token; code_challenge_methods_supported [\"S256\"]; grant_types [authorization_code, refresh_token]; token_endpoint_auth_methods_supported [none, client_secret_basic]; scopes_supported includes tweet.read/write, users.read, users.email, follows.read, dm.read/write, media.write, offline.access but not follows.write, like.write, mute.write or tweet.moderate.write",
+        "status": "pass",
+        "date": "2026-12-08"
+      },
+      {
+        "name": "Protected resource metadata",
+        "method": "curl -s https://api.x.com/.well-known/oauth-protected-resource",
+        "result": "HTTP 200. resource https://api.x.com/mcp, authorization_servers [https://api.x.com]; same scope list (minus ads.*)",
+        "status": "pass",
+        "date": "2026-12-08"
+      },
+      {
+        "name": "Authorize endpoint host (x.com vs twitter.com)",
+        "method": "curl -s -A 'Mozilla/5.0' 'https://{x.com,twitter.com}/i/oauth2/authorize?response_type=code&client_id=fakeclientid123&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback&scope=tweet.read%20users.read%20offline.access&state=abc&code_challenge=<S256>&code_challenge_method=S256'",
+        "result": "x.com: HTTP 200, <title>Authorize app / X</title> (JS app). twitter.com: HTTP 301 to the identical x.com URL",
+        "status": "pass",
+        "date": "2026-12-08"
+      },
+      {
+        "name": "Authorize page with fake client_id (logged out, browser)",
+        "method": "Loaded the same x.com authorize URL in a browser pane without logging in",
+        "result": "Page text: 'Log in to X to continue.' The client_id is not validated before login, so the 'Something went wrong' error could not be reproduced without an account",
+        "status": "inconclusive",
+        "date": "2026-12-08"
+      },
+      {
+        "name": "Token endpoint error format",
+        "method": "curl -u fakeid:fakesecret -d grant_type=authorization_code -d code=bogus -d redirect_uri=https://example.com/callback -d code_verifier=... https://api.x.com/2/oauth2/token (also a public-client variant with client_id in the body, and grant_type=refresh_token)",
+        "result": "All three: HTTP 400 {\"error\":\"invalid_client\",\"error_description\":\"Value passed for the client id was invalid.\"}",
+        "status": "pass",
+        "date": "2026-12-08"
+      },
+      {
+        "name": "User-context endpoint auth requirements",
+        "method": "curl https://api.x.com/2/users/me (no auth), then with 'Authorization: Bearer bogus'",
+        "result": "No auth: 401 {title: Unauthorized}. Bogus bearer: 403 'Unsupported Authentication' — 'Authenticating with OAuth 2.0 Application-Only is forbidden for this endpoint. Supported authentication types are [OAuth 1.0a User Context, OAuth 2.0 User Context]' (type URI on api.twitter.com)",
+        "status": "pass",
+        "date": "2026-12-08"
+      },
+      {
+        "name": "Developer console reachability",
+        "method": "curl -sL https://console.x.com; curl -s https://developer.x.com/en/portal/dashboard",
+        "result": "console.x.com: 200 'Developer Console'. Legacy developer.x.com portal: 307 to twitter.com/login",
+        "status": "pass",
+        "date": "2026-12-08"
+      }
+    ],
+    "verification": [
+      {
+        "claim": "X API has Free/Basic/Pro/Enterprise tiers; Free allows posting",
+        "status": "corrected",
+        "note": "Since Feb 6, 2026 self-serve is pay-per-use credits. The Free tier is gone for new developers (legacy Free users got a one-time $10 voucher), and only Public Utility apps get free access. The official changelog says Basic/Pro 'remain available' to existing subscribers. Community reports say Basic auto-migrates to PPU after June 1, 2026; the official post could not be fetched.",
+        "sourceIds": [
+          "s8",
+          "s6",
+          "s18",
+          "s19"
+        ]
+      },
+      {
+        "claim": "v2 endpoints require an App attached to a Project",
+        "status": "corrected",
+        "note": "The current docs never mention Projects in signup. Apps must be in the Pay-per-use package and Production environment, otherwise they get client-not-enrolled. The 'attached to a Project' error string is legacy.",
+        "sourceIds": [
+          "s4",
+          "s5",
+          "s16"
+        ]
+      },
+      {
+        "claim": "Access token lasts 2 hours; refresh only with offline.access",
+        "status": "confirmed",
+        "note": "Confirmed. Added detail: refresh tokens are single-use, rotate, and last about 6 months; auth code TTL is 30 seconds.",
+        "sourceIds": [
+          "s1",
+          "s12"
+        ]
+      },
+      {
+        "claim": "PKCE required; S256 or plain",
+        "status": "contradicted",
+        "note": "PKCE is mandatory (code_challenge is a required parameter). The docs say 'S256 OR plain' and show plain in examples, but live discovery metadata lists only S256.",
+        "sourceIds": [
+          "s1",
+          "p2"
+        ]
+      },
+      {
+        "claim": "Authorize at twitter.com/i/oauth2/authorize",
+        "status": "corrected",
+        "note": "The canonical URL is https://x.com/i/oauth2/authorize (twitter.com 301-redirects there). The token URL is https://api.x.com/2/oauth2/token.",
+        "sourceIds": [
+          "s1",
+          "p1",
+          "p2"
+        ]
+      },
+      {
+        "claim": "Self-serve apps can like, follow and reply freely",
+        "status": "corrected",
+        "note": "Likes, follows and quote-posts were removed from all self-serve tiers (Apr 2026). Since Feb 23, 2026 replies require the original author to summon the account.",
+        "sourceIds": [
+          "s8",
+          "s14"
+        ]
+      },
+      {
+        "claim": "Posting costs $0.01 per Post",
+        "status": "corrected",
+        "note": "Since Apr 20, 2026 a Post costs $0.015, or $0.20 with a URL. Summoned replies cost $0.01.",
+        "sourceIds": [
+          "s6",
+          "s8"
+        ]
+      },
+      {
+        "claim": "Self-serve can serve an unlimited public user base",
+        "status": "corrected",
+        "note": "The PPU agreement limits self-serve to 'a limited number of end-users' and requires Enterprise beyond that. 'Limited' is not quantified.",
+        "sourceIds": [
+          "s13"
+        ]
+      }
+    ],
+    "uncertainties": [
+      "How many end users counts as 'limited' under the PPU agreement, and whether X actively enforces it for multi-tenant agent products.",
+      "Exact Basic/Pro deprecation dates: Basic after June 1, 2026 is community-reported only; Pro (reportedly after Sept 1, 2026) was not verified. The official devcommunity posts returned 403.",
+      "Whether the OAuth authorize/token flow itself works with a zero credit balance. Only API calls are documented to return 402.",
+      "The exact 'Pay-per-use + Production' console labels come from X's MCP troubleshooting table, not a general console guide. UI wording may differ.",
+      "Minimum one-time credit purchase amount is not stated. $5 is the documented auto-recharge minimum.",
+      "The Composio callback URL literal is from Composio's toolkit page. Confirm it in your auth config.",
+      "The legacy DM endpoints (dm.read/dm.write) are migrating to the encrypted X Chat API, so DM features may need rework."
+    ]
+  }
+}

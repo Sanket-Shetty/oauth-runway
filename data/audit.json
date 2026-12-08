@@ -1,0 +1,223 @@
+{
+  "auditedAt": "2026-12-08",
+  "method": "For each of the 8 guides I picked 3 decision-critical claims (review/wait times, consent gates, token lifetimes, hard limits, fees, deadlines) from verdict, requirements, scopes, blockers and nuances, preferring claims with specific numbers or dates. Each claim was checked against a provider-owned page (docs, help center, changelog or official blog) that I located and opened myself on 2026-12-08; a claim is marked holds only if that page states the specifics, needs_fix if the page contradicts or supersedes it, and cannot_verify if no primary source states it.",
+  "items": [
+    {
+      "slug": "github",
+      "claim": "New apps get 8 h user tokens. From 2027-01-05, expiration cannot be disabled for newly registered apps.",
+      "location": "requirements[3]",
+      "result": "holds",
+      "finding": "GitHub docs: 'The user access token expires after eight hours' and 'the refresh token expires after six months.' Both the GitHub App and OAuth App docs say: 'Starting January 5, 2027, newly registered GitHub Apps and OAuth apps on GitHub.com will only support expiring user access tokens.'",
+      "sourceUrl": "https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens",
+      "sourceTitle": "Refreshing user access tokens - GitHub Docs"
+    },
+    {
+      "slug": "github",
+      "claim": "One owner can have up to 100 OAuth Apps and 100 GitHub Apps.",
+      "location": "requirements[0]",
+      "result": "holds",
+      "finding": "Creating an OAuth app: 'A user or organization can own up to 100 OAuth apps.' Registering a GitHub App: a user or organization can register 'up to 100 GitHub Apps', with no limit on how many can be installed. The same OAuth page also confirms 'up to 10 callback URLs', which supports nuances[1].",
+      "sourceUrl": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app",
+      "sourceTitle": "Creating an OAuth app - GitHub Docs (also: Registering a GitHub App)"
+    },
+    {
+      "slug": "github",
+      "claim": "User tokens share a 5,000 req/h limit across all of that user's apps. Secondary limits apply above 100 concurrent requests or 80 content-creating requests per minute. Installation tokens scale up to 12,500/h.",
+      "location": "blockers[5]",
+      "result": "holds",
+      "finding": "REST rate-limit docs: 'personal rate limit of 5,000 requests per hour', and higher-limit apps reduce the remaining budget for others. 'No more than 100 concurrent requests are allowed' and 'no more than 80 content-generating requests per minute.' Installations get a minimum of 5,000/h and 'cannot increase beyond 12,500 requests per hour', or 15,000/h on Enterprise Cloud.",
+      "sourceUrl": "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api",
+      "sourceTitle": "Rate limits for the REST API - GitHub Docs"
+    },
+    {
+      "slug": "gmail",
+      "claim": "Official timeline estimates from Google's FAQ: brand 2-3 business days, sensitive 10 business days, restricted 6 weeks, 'not guaranteed'.",
+      "location": "verdict.approvalDetail",
+      "result": "holds",
+      "finding": "The Google OAuth verification FAQ table lists Brand Verification '2-3 Business days', Sensitive Scope Verification '10 Business days' and Restricted Scope Verification '6 weeks', and notes 'these estimates are not guaranteed.' The sensitive-scope verification page says it 'can take up to 10 days.' The guide's restricted-path total of 1.5-4 months rests partly on non-Google CASA lab estimates, which the guide itself discloses.",
+      "sourceUrl": "https://support.google.com/cloud/answer/13463817?hl=en",
+      "sourceTitle": "OAuth App Verification Help Center - Frequently Asked Questions"
+    },
+    {
+      "slug": "gmail",
+      "claim": "The 100-user cap on an unverified app covers the project's whole lifetime and cannot be reset.",
+      "location": "blockers[2]",
+      "result": "holds",
+      "finding": "The Google FAQ says unverified apps with sensitive or restricted scopes are limited to 100 new users and that 'the user cap applies over the entire lifetime of the project, and it cannot be reset or changed.'",
+      "sourceUrl": "https://support.google.com/cloud/answer/13463817?hl=en",
+      "sourceTitle": "OAuth App Verification Help Center - Frequently Asked Questions"
+    },
+    {
+      "slug": "gmail",
+      "claim": "Tokens die after 7 days while the app is External + Testing. Separately, there are only 100 refresh tokens per account per client (the oldest is dropped silently), and Gmail-scoped tokens die on password change.",
+      "location": "blockers[3] + blockers[6]",
+      "result": "holds",
+      "finding": "Google Identity OAuth 2.0 docs: an External app in 'Testing' status is 'issued a refresh token expiring in 7 days' unless its scopes are limited to name/email/profile. 'There is currently a limit of 100 refresh tokens per Google Account per OAuth 2.0 client ID', and going over it invalidates the oldest. A token also stops working when the user changes their password and the token contains Gmail scopes.",
+      "sourceUrl": "https://developers.google.com/identity/protocols/oauth2",
+      "sourceTitle": "Using OAuth 2.0 to Access Google APIs - Refresh token expiration"
+    },
+    {
+      "slug": "linkedin",
+      "claim": "w_member_social (Share on LinkedIn) limits: 150 requests/member/day, 100,000/app/day.",
+      "location": "scopes[3]",
+      "result": "holds",
+      "finding": "The Share on LinkedIn rate-limit table gives a daily limit (UTC) of 150 requests for Member and 100,000 requests for Application.",
+      "sourceUrl": "https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin",
+      "sourceTitle": "Share on LinkedIn - LinkedIn | Microsoft Learn"
+    },
+    {
+      "slug": "linkedin",
+      "claim": "Connections die after 60 days. Self-serve apps get no refresh tokens; refresh tokens come only with approved Marketing Developer Platform access.",
+      "location": "blockers[6]",
+      "result": "holds",
+      "finding": "Authorization Code Flow: 'Currently, all access tokens are issued with a 60-day lifespan.' It also says 'Programmatic refresh tokens are available for a limited set of partners.' The Refresh Tokens page says LinkedIn 'supports programmatic refresh tokens for all approved Marketing Developer Platform (MDP) partners', with a 365-day refresh TTL. The same flow page confirms there is no partial consent (nuances[2]).",
+      "sourceUrl": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens",
+      "sourceTitle": "Refresh Tokens with OAuth 2.0 - LinkedIn | Microsoft Learn (with authorization-code-flow page)"
+    },
+    {
+      "slug": "linkedin",
+      "claim": "Development tier throttling: 429 after 500 calls/app or 100 calls/member in 24h; BATCH_GET refused. Development tier must be upgraded within 12 months.",
+      "location": "blockers[5] + nuances[3]",
+      "result": "holds",
+      "finding": "The CM migration guide table gives '500 API calls for an app for 24 hrs. 100 API calls per member of an App for 24 hrs' and 'No API calls with BATCH_GET method allowed', both 'During the Development Tier or 12 months max'. It also says developers must build core use cases 'within twelve (12) months of the provisioning.' The CM overview FAQ confirms the limits were raised to 500 per app and 100 per member. The page banner also confirms that Marketing version 202601 sunsets on January 15, 2027. The page does not state the 429 status code itself.",
+      "sourceUrl": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-api-migration-guide",
+      "sourceTitle": "Migration Guide for Community Management API - LinkedIn | Microsoft Learn"
+    },
+    {
+      "slug": "outlook",
+      "claim": "Publisher verification via MAICPP is free, and Partner Center business verification usually takes 3-5 business days. Without it, risk-based step-up blocks user consent to unverified multitenant apps registered after Nov 8 2020 that request more than basic sign-in/profile.",
+      "location": "verdict.approvalDetail",
+      "result": "holds",
+      "finding": "Publisher verification overview: 'Microsoft doesn't charge developers for publisher verification.' Beginning November 2020, if risk-based step-up consent is enabled, users can't consent to apps registered after November 8, 2020 that request more than basic sign-in and profile and that ask for consent from users in other tenants. The publisher domain can't be *.onmicrosoft.com, and apps registered with a Microsoft account can't be verified. Partner Center: 'In most cases, the process takes three to five business days.' Nuance: the block applies only to users in tenants other than the app's home tenant.",
+      "sourceUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+      "sourceTitle": "Publisher verification overview - Microsoft identity platform (with Partner Center 'Understand the verification process')"
+    },
+    {
+      "slug": "outlook",
+      "claim": "Mail.Read, Mail.ReadWrite and Calendars.* (and MailboxSettings.ReadWrite) are excluded from user consent under the Microsoft-managed default policy. Mail.Send, User.Read and offline_access are not on that exclusion list.",
+      "location": "verdict.approvalDetail + scopes[4]",
+      "result": "holds",
+      "finding": "Manage app consent policies, updated 2026-12-07: the Microsoft-managed setting 'is also the default for a new tenant' and excludes Graph Mail.Read, Mail.ReadWrite, Mail.ReadBasic, Calendars.Read, Calendars.ReadWrite, MailBoxSettings.Read/ReadWrite, Contacts.*, Tasks.*, People.Read and others, plus EAS/EWS/IMAP/POP. Mail.Send, User.Read and offline_access are not listed. The page confirms the mail-client allow list (nuances[1]). It gives no rollout dates, so the Oct-Nov 2025 and June-July 2026 dates in blockers[0] are not confirmed by this source.",
+      "sourceUrl": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-app-consent-policies",
+      "sourceTitle": "Manage app consent policies - Microsoft Entra ID"
+    },
+    {
+      "slug": "outlook",
+      "claim": "Client secrets last at most 24 months, and Microsoft recommends less than 12.",
+      "location": "requirements[1]",
+      "result": "holds",
+      "finding": "Add and manage app credentials: 'Client secret lifetime is limited to two years (24 months) or less' and 'Microsoft recommends that you set an expiration value of less than 12 months.' The page also says client secrets 'should not be used' in production, which is stronger than the guide's 'recommends certificates'.",
+      "sourceUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials",
+      "sourceTitle": "Add and manage app credentials in Microsoft Entra ID"
+    },
+    {
+      "slug": "salesforce",
+      "claim": "Since early September 2025, uninstalled connected apps are blocked for any user without 'Approve Uninstalled Connected Apps' or 'Use Any API Client'.",
+      "location": "verdict.approvalDetail + requirements[4]",
+      "result": "needs_fix",
+      "finding": "Outdated. Salesforce help article 005228838: starting the week of December 8, 2025, 'users with this permission [Use Any API Client] are restricted from self-authorizing uninstalled connected apps.' Help article 005132365 says only 'Approve Uninstalled Connected Apps' bypasses the restriction. Corrected statement: since early September 2025, uninstalled connected apps are blocked for new users unless they hold 'Approve Uninstalled Connected Apps' (auto-assigned to the standard System Administrator profile). Since December 2025, 'Use Any API Client' no longer lets users self-authorize uninstalled apps. Users who authorized before the change keep access unless the app uses device flow.",
+      "sourceUrl": "https://help.salesforce.com/s/articleView?id=005228838&language=en_US&type=1",
+      "sourceTitle": "Salesforce Platform: Security Updates to the \"Use Any API Client\" Permission",
+      "fixed": true
+    },
+    {
+      "slug": "salesforce",
+      "claim": "Creating new connected apps is disabled from Spring '26; Support can still enable it per org. Connected apps reach end of support in Summer '27.",
+      "location": "requirements[1]",
+      "result": "holds",
+      "finding": "Salesforce Spring '26 architect highlights: 'The Spring '26 release restricts Connected App creation by default'; 'Re-enabling creation now requires a request to Salesforce Support.' Winter '27 architect highlights on connected apps: 'Support ends by Summer '27, so start migrating to external client apps soon.' The guide's detail that a Winter '27 release update is available was not stated on the primary pages I opened.",
+      "sourceUrl": "https://www.salesforce.com/blog/winter-27-release-architect-highlights/",
+      "sourceTitle": "Winter '27 Release Architect Highlights (with Spring '26 Release Architect Highlights)"
+    },
+    {
+      "slug": "salesforce",
+      "claim": "refresh_token expires after 30 idle days (the 30-day idle TTL now applies to all apps).",
+      "location": "scopes[1] + nuances[1]",
+      "result": "holds",
+      "finding": "Salesforce Winter '27 architect highlights: starting November 4, 2026, 'production refresh token idle time-to-live (TTL) expires after 30 days of inactivity', and infrequently run integrations may break. The source frames this for production orgs. It does not cover the guide's separate claim that PKCE/rotation are locked on for apps created from July/August 2026.",
+      "sourceUrl": "https://www.salesforce.com/blog/winter-27-release-architect-highlights/",
+      "sourceTitle": "Winter '27 Release Architect Highlights"
+    },
+    {
+      "slug": "shopify",
+      "claim": "$19 USD one-time App Store registration per Partner account; 0% revenue share on the first $1M lifetime, then 15%.",
+      "location": "verdict.approvalDetail (Cost) + verdict.cost",
+      "result": "holds",
+      "finding": "Shopify revenue share docs: 'a one-time fee of $19 USD per Partner account'. Developers keep 100% of their first $1,000,000 USD in lifetime gross app revenue and pay 15% above that, and the threshold 'doesn't reset each year.' Caveat the guide omits: developers who earned $20M or more on the App Store in the prior year, or have $100M or more in company revenue, pay 15% on all revenue.",
+      "sourceUrl": "https://shopify.dev/docs/apps/launch/distribution/revenue-share",
+      "sourceTitle": "Revenue share - Shopify Dev"
+    },
+    {
+      "slug": "shopify",
+      "claim": "IP allowlist required for public apps since Nov 20, 2026 (otherwise delisted and blocked from new installs), and for custom apps installed outside your org (new installs from Nov 20, 2026, existing installs from Jan 1, 2027).",
+      "location": "requirements[2]",
+      "result": "holds",
+      "finding": "Shopify changelog: 'All other public apps must configure an allowlist by November 20, 2026.' At that date, 'Public apps without an IP allowlist will be delisted from the Shopify App Store and blocked from new installs.' Bulk operations without an allowlist failed from November 12, 2026, which the guide omits. A separate changelog covers custom apps installed outside the owning org: new installs from November 20, 2026 and existing installs from January 1, 2027. The changelog does not state the 403 status mentioned in blockers[4].",
+      "sourceUrl": "https://shopify.dev/changelog/ip-allowlists-are-now-required-for-public-apps",
+      "sourceTitle": "IP allowlists are now required for public apps - Shopify developer changelog"
+    },
+    {
+      "slug": "shopify",
+      "claim": "Expiring offline tokens with refresh handling: required for public apps and for every app created on or after Dec 1, 2026.",
+      "location": "requirements[5]",
+      "result": "holds",
+      "finding": "Shopify changelog: expiring offline tokens have been 'required for new public apps since April 1, 2026'. From December 1, 2026, 'every new custom app must request and use expiring offline access tokens', and this extends to merchant-created apps. Related changelog: existing public apps still on non-expiring tokens are delisted and blocked from new installs on January 1, 2027.",
+      "sourceUrl": "https://shopify.dev/changelog/expiring-offline-access-tokens-required-for-new-custom-apps-as-of-december-1-2026",
+      "sourceTitle": "Expiring offline access tokens required for new custom apps as of December 1, 2026"
+    },
+    {
+      "slug": "slack",
+      "claim": "Unlisted (non-Marketplace) apps are throttled to 1 req/min and max 15 objects on conversations.history/replies for every new install. Updated terms apply to apps created on or after May 29, 2025, and to older apps from June 30, 2025.",
+      "location": "verdict.approvalDetail + blockers[0]",
+      "result": "holds",
+      "finding": "Slack changelog of 2025-05-29: the limits apply only to apps 'commercially distributed outside of the Marketplace'. Those apps get 1 request per minute and 'a maximum of 15 objects per request', effective immediately for new apps and new installations as of May 29, 2025. Existing installations 'will not be impacted.' The terms are effective immediately for apps created on or after May 29, 2025 and 'on June 30, 2025 for apps created before May 29, 2025.'",
+      "sourceUrl": "https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps",
+      "sourceTitle": "Rate limit changes for non-Marketplace apps - Slack developer changelog"
+    },
+    {
+      "slug": "slack",
+      "claim": "Preliminary review up to 10 business days, then functional review up to 10 weeks for a new app or 6 weeks for an update. The preliminary queue position resets on every resubmission.",
+      "location": "verdict.approvalDetail",
+      "result": "holds",
+      "finding": "Slack Marketplace review guide: 'the preliminary part of the review takes up to 10 business days to receive feedback.' Resubmitting during preliminary review resets your place in the queue. 'The functional review takes up to 10 weeks for new submissions and 6 weeks for published apps resubmitting changes.' The guide does not use the term 'enhanced review', so that part of the claim was not confirmed on this page.",
+      "sourceUrl": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide",
+      "sourceTitle": "Slack Marketplace review process"
+    },
+    {
+      "slug": "slack",
+      "claim": "Marketplace review needs 10+ active workspaces kept for the whole review (since July 2026).",
+      "location": "verdict.approvalDetail + requirements[3]",
+      "result": "holds",
+      "finding": "Slack changelog (2026-09-01): 'As of July 2026' apps need 'at least 10 installations on active workspaces' and must 'stay at 10 or more installed workspaces throughout the entire duration of the review.' The review guide defines an active workspace as one used in the past 28 days. The low-usage rule of fewer than 10 workspaces and fewer than 20 MAU with a 30-day block appears in a 2026-11-02 changelog (from search results; not opened in full).",
+      "sourceUrl": "https://docs.slack.dev/changelog/2026/09/01/slack-marketplace-install-requirement/",
+      "sourceTitle": "Updated installation requirement for Slack Marketplace apps"
+    },
+    {
+      "slug": "x-twitter",
+      "claim": "Published rates: Post read $0.005/resource; User, DM event reads $0.010; owned reads $0.001; Post create $0.015, $0.20 with a URL, $0.010 summoned reply; DM create $0.015. Capped at 3M Post reads per billing cycle.",
+      "location": "verdict.approvalDetail (Cost)",
+      "result": "holds",
+      "finding": "The docs.x.com pricing page lists exactly these per-unit prices; DM create is listed as 'DM Interaction: Create' at $0.015. It says pay-per-usage plans are 'capped at 3 million Post reads per monthly billing cycle.' It also confirms the $20 first-purchase credit, the auto-recharge match up to $50, the 24h UTC dedup 'soft guarantee' and the xAI credit-back tiers. The page does not state that free credits expire after 3 months or that legacy Basic/Pro are closed, so those sub-claims are unverified.",
+      "sourceUrl": "https://docs.x.com/x-api/getting-started/pricing",
+      "sourceTitle": "Pricing - X API docs"
+    },
+    {
+      "slug": "x-twitter",
+      "claim": "offline.access issues a refresh token so the connection survives the 2-hour access token. The auth code must be exchanged within 30 seconds.",
+      "location": "scopes[2] + blockers[3] + blockers[4]",
+      "result": "holds",
+      "finding": "X OAuth 2.0 Authorization Code docs: the token 'will only stay valid for two hours unless you've used the offline.access scope', and 'If this scope is not passed, we will not generate a refresh token.' The auth code 'has a time limit of 30 seconds.' Note that these docs still list code_challenge_method as 'S256 OR plain', consistent with what the guide says in nuances[1].",
+      "sourceUrl": "https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code",
+      "sourceTitle": "OAuth 2.0 Authorization Code Flow with PKCE - X docs"
+    },
+    {
+      "slug": "x-twitter",
+      "claim": "OAuth 1.0a is disabled for new apps and retires March 31, 2027. Existing OAuth 1.0a user tokens can be exchanged for OAuth 2.0 tokens without re-consent.",
+      "location": "nuances[4]",
+      "result": "holds",
+      "finding": "X token-exchange guide: 'OAuth 1.0a is already disabled for newly created apps' and 'Existing apps with OAuth 1.0a enabled have until March 31, 2027, to move to OAuth 2.0.' The X changelog entry of Sep 21, 2026 says the exchange needs 'no consent screen or re-authorization.' A third-party site cites January 1, 2027 instead, which X's own docs do not support.",
+      "sourceUrl": "https://docs.x.com/fundamentals/authentication/oauth-2-0/oauth-1-0a-token-exchange",
+      "sourceTitle": "OAuth 1.0a token exchange - X docs"
+    }
+  ]
+}
