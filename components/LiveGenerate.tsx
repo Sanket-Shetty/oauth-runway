@@ -42,13 +42,22 @@ export default function LiveGenerate({ query }: { query: string }) {
   const [who, setWho] = useState<string | null>(null);
   const t0 = useRef(0);
   const abort = useRef<AbortController | null>(null);
+  const reconnects = useRef(0);
 
-  async function run(force = false) {
+  /**
+   * Start or watch the research. `attach` = re-connect to a known run only (never start a new one):
+   * used when the stream ends early, e.g. a serverless time limit or a dropped connection.
+   */
+  async function run(force = false, attach?: string) {
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
     setEvents([]); setGuide(null); setSlug(null); setRunning(true); setElapsed(0); setCost(null); setPhase("start"); setPhaseAt(0); setJobId(null);
     t0.current = Date.now();
+    if (!attach) reconnects.current = 0;
+    let ended = false;
+    let again: string | null = null;
+    let id: string | null = attach ?? null;
     const timer = setInterval(() => setElapsed(Math.round((Date.now() - t0.current) / 1000)), 1000);
     try {
       const r = runRequest();
@@ -56,7 +65,7 @@ export default function LiveGenerate({ query }: { query: string }) {
       const res = await fetch("/api/generate", {
         method: "POST",
         headers: { "content-type": "application/json", ...r.headers },
-        body: JSON.stringify({ query, force, ...r.body }),
+        body: JSON.stringify(attach ? { query, job: attach, attachOnly: true } : { query, force, ...r.body }),
         signal: ctrl.signal,
       });
       if (!res.ok || !res.body) {
@@ -82,22 +91,40 @@ export default function LiveGenerate({ query }: { query: string }) {
             t0.current = Date.now() - Math.max(0, Number(e.serverNow) - Number(e.startedAt));
             setElapsed(Math.round((Date.now() - t0.current) / 1000));
             setJobId(e.id);
+            id = e.id;
             rememberRun({ id: e.id, query, startedAt: Number(e.startedAt) });
             continue;
           }
           if (e.type === "guide") { setGuide(e.guide); continue; }
           if (e.type === "cost") { setCost(Number(e.usd)); continue; }
           if (e.type === "phase" && ORDER.includes(e.phase)) { setPhase(e.phase as Phase); setPhaseAt(Math.round(Number(e.at ?? Date.now() - t0.current) / 1000)); }
-          if (e.type === "saved") setSlug(e.slug);
+          if (e.type === "saved") { setSlug(e.slug); ended = true; }
+          if (e.type === "error") ended = true;
+          if (e.type === "gone") { ended = true; setEvents((prev) => [...prev, { type: "error", message: "This run is no longer available. Start it again." }]); continue; }
           setEvents((prev) => [...prev, e]);
         }
       }
+      // The stream closed while the run is still going: watch it again (it keeps running on the server).
+      if (!ended && id && !ctrl.signal.aborted && reconnects.current < 30) {
+        reconnects.current += 1;
+        again = id;
+        const target = id;
+        setTimeout(() => { if (abort.current === ctrl) run(false, target); }, 1000);
+        return;
+      }
     } catch (err) {
       if (ctrl.signal.aborted) return;
+      if (id && reconnects.current < 30) {
+        reconnects.current += 1;
+        again = id;
+        const target = id;
+        setTimeout(() => { if (abort.current === ctrl) run(false, target); }, 2000);
+        return;
+      }
       setEvents((prev) => [...prev, { type: "error", message: (err as Error).message }]);
     } finally {
       clearInterval(timer);
-      if (!ctrl.signal.aborted) setRunning(false);
+      if (!ctrl.signal.aborted && abort.current === ctrl && !again) setRunning(false);
     }
   }
 

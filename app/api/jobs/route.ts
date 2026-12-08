@@ -1,4 +1,4 @@
-import { getJob, summary } from "@/lib/jobs";
+import { getJob, isAlive, readMeta, summary } from "@/lib/jobs";
 import { loadGenerated } from "@/lib/store";
 import { slugify } from "@/lib/catalog";
 
@@ -18,6 +18,12 @@ export async function GET(req: Request) {
     ids.map(async (id, i) => {
       const job = getJob(id);
       if (job) return summary(job);
+      // Another server copy runs it: read its progress from shared storage.
+      const m = await readMeta(id);
+      if (m) {
+        const s = summary(m);
+        return m.status === "running" && !isAlive(m) ? { ...s, status: "error", error: "The run stopped responding. Start it again." } : s;
+      }
       const q = decodeURIComponent(qs[i] || "");
       const saved = q ? await loadGenerated(slugify(q)).catch(() => null) : null;
       if (saved) return { id, query: q, status: "done", slug: saved.slug, name: saved.name };

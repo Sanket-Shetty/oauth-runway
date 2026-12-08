@@ -6,7 +6,7 @@ import { saveGenerated, loadGenerated } from "@/lib/store";
 import { libraryGuide } from "@/lib/guides";
 import { CATALOG, slugify } from "@/lib/catalog";
 import { after } from "next/server";
-import { runningJob, startJob, getJob, type Job, type JobEvent } from "@/lib/jobs";
+import { claimApp, getJob, isAlive, newJobId, readEvents, readMeta, runningJob, sharedRunningId, startJob, STALE_MS, type Job, type JobEvent } from "@/lib/jobs";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -43,7 +43,7 @@ function friendlyError(err: unknown, own: boolean, model?: string): { message: s
 }
 
 /** The research run itself. Not tied to the request: closing the page does not stop it. */
-function launch(q: string, key: string, libSlug: string | undefined, run: RunOptions): Job {
+function launch(q: string, key: string, libSlug: string | undefined, run: RunOptions, id: string): Job {
   const job = startJob(key, q, async (emit) => {
     try {
       const guide = await generateGuide(q, emit as (e: AgentEvent) => void, undefined, run);
@@ -58,14 +58,14 @@ function launch(q: string, key: string, libSlug: string | undefined, run: RunOpt
       console.error(err instanceof Error ? `${err.name}: ${err.message}` : err);
       emit({ type: "error", ...friendlyError(err, Boolean(run.apiKey), run.model) });
     }
-  });
+  }, id);
   // Keep the run alive after the response ends (on serverless hosts, up to maxDuration).
   after(() => job.done);
   return job;
 }
 
 export async function POST(req: Request) {
-  const { query, force, job: jobId, model, effort } = (await req.json().catch(() => ({}))) as { query?: string; force?: boolean; job?: string; model?: string; effort?: string };
+  const { query, force, job: jobId, attachOnly, model, effort } = (await req.json().catch(() => ({}))) as { query?: string; force?: boolean; job?: string; attachOnly?: boolean; model?: string; effort?: string };
   const q = (query || "").trim().slice(0, 200);
   const userKey = (req.headers.get(KEY_HEADER) || "").trim();
   if (!q && !jobId) return Response.json({ error: "Enter an app name or website." }, { status: 400 });
@@ -88,12 +88,39 @@ export async function POST(req: Request) {
         job.listeners.add(listener);
         req.signal.addEventListener("abort", () => { job.listeners.delete(listener); close(); });
       };
+      // The run lives on another server copy: replay and follow it from shared storage.
+      const followShared = async (id: string) => {
+        const first = await readMeta(id);
+        if (!first) return false;
+        send({ type: "job", id, query: first.query, startedAt: first.startedAt, serverNow: Date.now() });
+        let next = 0;
+        const until = Date.now() + 270_000; // stay inside maxDuration; the page reconnects after that
+        while (!closed && !req.signal.aborted) {
+          const events = await readEvents(id, next);
+          next += events.length;
+          for (const e of events) send(e);
+          const m = await readMeta(id);
+          if (!m || m.status !== "running") {
+            for (const e of await readEvents(id, next)) send(e);
+            break;
+          }
+          if (!isAlive(m)) {
+            send({ type: "error", message: `The run stopped responding (no update for ${Math.round(STALE_MS / 1000)}s). Start it again.` });
+            break;
+          }
+          if (Date.now() > until) break;
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+        close();
+        return true;
+      };
 
       try {
         if (jobId) {
           const job = getJob(jobId);
           if (job) return follow(job);
-          if (!q) { send({ type: "gone" }); return close(); }
+          if (await followShared(jobId)) return;
+          if (!q || attachOnly) { send({ type: "gone" }); return close(); }
         }
         const key = slugify(q);
         const lib = libraryMatch(q);
@@ -101,8 +128,11 @@ export async function POST(req: Request) {
           send({ type: "existing", slug: lib.slug, origin: "library", name: lib.name });
           return close();
         }
+        // Coming back to an app that is being researched re-attaches; it never starts a second run.
         const live = runningJob(key);
         if (live) return follow(live);
+        const sharedId = await sharedRunningId(key);
+        if (sharedId && (await followShared(sharedId))) return;
         const cached = await loadGenerated(key);
         if (cached && !force && Date.now() - Date.parse(cached.generatedAt) < 7 * 864e5) {
           send({ type: "existing", slug: cached.slug, origin: "live", name: cached.name });
@@ -133,8 +163,12 @@ export async function POST(req: Request) {
           send({ type: "error", message: `Rate limit: ${limit} live generations per hour. Try again later.` });
           return close();
         }
+        // Claim the app so two server copies can't start it at once; if another copy won, follow that run.
+        const id = newJobId(key);
+        const holder = await claimApp(key, id);
+        if (holder && (await followShared(holder))) return;
         hits.set(bucket, [...recent, now]);
-        follow(launch(q, key, lib?.slug, run));
+        follow(launch(q, key, lib?.slug, run, id));
       } catch (err) {
         console.error(err instanceof Error ? `${err.name}: ${err.message}` : err);
         send({ type: "error", ...friendlyError(err, Boolean(userKey)) });

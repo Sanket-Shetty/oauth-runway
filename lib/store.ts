@@ -3,32 +3,22 @@
  * - If UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN are set (e.g. Vercel's
  *   Upstash integration), guides persist in Redis.
  * - Otherwise they are written to disk (.data/generated locally, /tmp on
- *   serverless — which is per-instance and not durable; fine for a demo).
+ *   serverless, which is per-instance: on Vercel a guide link can then 404 on
+ *   another instance, so connect Redis there).
  */
 import fs from "node:fs";
 import path from "node:path";
 import { Guide } from "./schema";
+import { kv, kvEnabled } from "./kv";
 
-const URL_ = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
 const DIR = process.env.VERCEL ? "/tmp/oauth-runway" : path.join(process.cwd(), ".data/generated");
+const redis = kv;
 
-async function redis(cmd: (string | number)[]) {
-  const res = await fetch(URL_!, {
-    method: "POST",
-    headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify(cmd),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Redis ${res.status}`);
-  return (await res.json()).result;
-}
-
-export const storageMode = URL_ && TOKEN ? "redis" : "filesystem";
+export const storageMode = () => (kvEnabled() ? "redis" : "filesystem");
 
 export async function saveGenerated(g: Guide): Promise<void> {
   const body = JSON.stringify(g);
-  if (URL_ && TOKEN) {
+  if (kvEnabled()) {
     await redis(["SET", `guide:${g.slug}`, body]);
     await redis(["ZADD", "guides:recent", Date.now(), g.slug]);
     return;
@@ -40,7 +30,7 @@ export async function saveGenerated(g: Guide): Promise<void> {
 export async function loadGenerated(slug: string): Promise<Guide | null> {
   try {
     let raw: string | null = null;
-    if (URL_ && TOKEN) raw = await redis(["GET", `guide:${slug}`]);
+    if (kvEnabled()) raw = await redis<string | null>(["GET", `guide:${slug}`]);
     else {
       const f = path.join(DIR, `${slug.replace(/[^a-z0-9-]/g, "")}.json`);
       if (fs.existsSync(f)) raw = fs.readFileSync(f, "utf8");
@@ -56,7 +46,7 @@ export async function loadGenerated(slug: string): Promise<Guide | null> {
 export async function recentGenerated(limit = 12): Promise<{ slug: string; name: string; difficulty: string }[]> {
   try {
     let slugs: string[] = [];
-    if (URL_ && TOKEN) slugs = await redis(["ZREVRANGE", "guides:recent", 0, limit - 1]);
+    if (kvEnabled()) slugs = await redis<string[]>(["ZREVRANGE", "guides:recent", 0, limit - 1]);
     else if (fs.existsSync(DIR)) {
       slugs = fs.readdirSync(DIR).filter((f) => f.endsWith(".json"))
         .map((f) => ({ f, t: fs.statSync(path.join(DIR, f)).mtimeMs }))

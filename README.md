@@ -43,7 +43,7 @@ Every guide page and the Markdown export open with a "How it connects" card, whi
 
 A live run belongs to the server, not to the page that started it (`lib/jobs.ts`). Going back to the home page only stops *watching*; the run carries on, and the home page lists it under **Research in progress** (polled from `GET /api/jobs`) until the guide is ready. Opening the same app again re-attaches to the run instead of starting a second, paid one, and replays what it has done so far. The list of runs lives in the browser's localStorage.
 
-Limit: runs are held in memory by one server process. That is fine for `npm run dev` and a single Node server; on serverless hosts the run is kept alive with `after()` for up to `maxDuration` (300 s), and a viewer may reach a different instance, though the finished guide is still saved and its link works.
+On Vercel (or any host with several server copies) connect **Upstash Redis** (Vercel → project → Storage → Upstash for Redis, free tier; it sets `KV_REST_API_URL` / `KV_REST_API_TOKEN`). Then every run writes its events and a heartbeat to Redis (`lib/jobs.ts`), so whichever server copy a visitor reaches finds the run by its app and replays and follows it, and finished guides are stored there too, so `/guides/<app>` works from any copy. Two copies can never start the same app at once: a run claims the app first (`SET jobkey:<app> NX`). Without Redis, runs and generated guides live in one process's memory and disk, which is fine locally but not on serverless hosts.
 
 ## Run it
 
