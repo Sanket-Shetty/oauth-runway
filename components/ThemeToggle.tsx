@@ -5,12 +5,15 @@ import { Moon, Sun } from "lucide-react";
 
 type Theme = "light" | "dark";
 
-/** Inline script for <head>: applies the saved (or system) theme before first paint, so there is no flash. */
-export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("runway:theme");if(t!=="light"&&t!=="dark"){t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.dataset.theme=t}catch(e){}})();`;
+/** Dark unless the visitor has picked light with the toggle. */
+export const DEFAULT_THEME: Theme = "dark";
+
+/** Inline script for <head>: applies the saved theme (default dark) before first paint, so there is no flash. */
+export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("runway:theme");if(t!=="light"&&t!=="dark"){t="dark"}document.documentElement.dataset.theme=t}catch(e){}})();`;
 
 export default function ThemeToggle() {
   const [theme, setTheme] = useState<Theme | null>(null);
-  useEffect(() => setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light"), []);
+  useEffect(() => setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark"), []);
   const next: Theme = theme === "dark" ? "light" : "dark";
   const toggle = () => {
     document.documentElement.dataset.theme = next;

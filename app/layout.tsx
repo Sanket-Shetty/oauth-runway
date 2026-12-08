@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Outfit } from "next/font/google";
 import Script from "next/script";
 import { PlaneTakeoff } from "lucide-react";
-import ThemeToggle, { THEME_SCRIPT } from "@/components/ThemeToggle";
+import ThemeToggle, { DEFAULT_THEME, THEME_SCRIPT } from "@/components/ThemeToggle";
 
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit", display: "swap" });
 
@@ -17,7 +17,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     // suppressHydrationWarning: the theme script sets data-theme before React loads, and browser
     // extensions often add attributes to <html>/<body>; neither is a real mismatch.
-    <html lang="en" className={outfit.variable} suppressHydrationWarning>
+    <html lang="en" className={outfit.variable} data-theme={DEFAULT_THEME} suppressHydrationWarning>
       <body suppressHydrationWarning>
         {/* Runs before hydration, so the saved theme applies before first paint (no light/dark flash). */}
         <Script id="theme-init" strategy="beforeInteractive">{THEME_SCRIPT}</Script>
