@@ -34,7 +34,7 @@ export default function SearchBox({ items, examples }: { items: Item[]; examples
             </button>
           ))}
           <button className="cat-item" style={{ width: "100%", border: 0, borderRadius: 0, cursor: "pointer", font: "inherit" }} onClick={() => router.push(`/generate?q=${encodeURIComponent(q.trim())}`)}>
-            <span>Investigate “{q.trim()}” with the agent</span><span className="tag">live, ~2–4 min</span>
+            <span>Investigate “{q.trim()}” with the agent</span><span className="tag">live, ~1–3 min</span>
           </button>
         </div>
       )}

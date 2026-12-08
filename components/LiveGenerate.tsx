@@ -5,6 +5,29 @@ import GuideView from "./GuideView";
 import type { Guide } from "@/lib/schema";
 
 type Ev = Record<string, any> & { type: string };
+type Phase = "start" | "investigate" | "write" | "check" | "done";
+
+const PHASES: { id: Phase; title: string; desc: string }[] = [
+  { id: "investigate", title: "Research", desc: "Docs, search, live endpoint tests" },
+  { id: "write", title: "Write", desc: "Drafting the guide" },
+  { id: "check", title: "Fact-check", desc: "Downgrade unopened claims" },
+  { id: "done", title: "Publish", desc: "Shareable link" },
+];
+const ORDER: Phase[] = ["start", "investigate", "write", "check", "done"];
+const EXPECTED_SECONDS = 90;
+
+/** Rough progress estimate: each phase fills its band asymptotically, so the bar never stalls or overshoots. */
+function estimate(phase: Phase, phaseSecs: number, saved: boolean) {
+  if (saved) return 100;
+  const ease = (span: number, tau: number) => span * (1 - Math.exp(-phaseSecs / tau));
+  switch (phase) {
+    case "start": return 2;
+    case "investigate": return 4 + ease(50, 30);
+    case "write": return 56 + ease(32, 25);
+    case "check": return 92 + ease(5, 3);
+    case "done": return 98;
+  }
+}
 
 const ICON: Record<string, [string, string]> = {
   phase: ["●", "neutral"], search: ["S", "o-agent"], results: ["≡", "neutral"], fetch: ["R", "o-agent"],
@@ -32,12 +55,15 @@ export default function LiveGenerate({ query }: { query: string }) {
   const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [cost, setCost] = useState<number | null>(null);
+  const [phase, setPhase] = useState<Phase>("start");
+  const [phaseAt, setPhaseAt] = useState(0);
   const started = useRef(false);
+  const t0 = useRef(0);
 
   async function run(force = false) {
-    setEvents([]); setGuide(null); setSlug(null); setRunning(true); setElapsed(0); setCost(null);
-    const t0 = Date.now();
-    const timer = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
+    setEvents([]); setGuide(null); setSlug(null); setRunning(true); setElapsed(0); setCost(null); setPhase("start"); setPhaseAt(0);
+    t0.current = Date.now();
+    const timer = setInterval(() => setElapsed(Math.round((Date.now() - t0.current) / 1000)), 1000);
     try {
       const res = await fetch("/api/generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, force }) });
       if (!res.ok || !res.body) {
@@ -60,6 +86,7 @@ export default function LiveGenerate({ query }: { query: string }) {
           if (e.type === "existing") { window.location.href = `/guides/${e.slug}`; return; }
           if (e.type === "guide") { setGuide(e.guide); continue; }
           if (e.type === "cost") { setCost(Number(e.usd)); continue; }
+          if (e.type === "phase" && ORDER.includes(e.phase)) { setPhase(e.phase as Phase); setPhaseAt(Math.round((Date.now() - t0.current) / 1000)); }
           if (e.type === "saved") setSlug(e.slug);
           setEvents((prev) => [...prev, e]);
         }
@@ -79,6 +106,10 @@ export default function LiveGenerate({ query }: { query: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const failed = !running && events.some((e) => e.type === "error");
+  const pct = Math.round(estimate(phase, Math.max(0, elapsed - phaseAt), !!slug || (!running && !!guide)));
+  const curIdx = ORDER.indexOf(phase);
+  const left = Math.max(0, EXPECTED_SECONDS - elapsed);
   const counts = {
     searches: events.filter((e) => e.type === "search").length,
     reads: events.filter((e) => e.type === "fetch").length,
@@ -105,7 +136,33 @@ export default function LiveGenerate({ query }: { query: string }) {
           {cost !== null && <span className="pill neutral" title="Estimated API cost of this run">≈ ${cost.toFixed(3)}</span>}
         </div>
       </div>
-      <div className="panel" style={{ marginTop: 16 }}>
+      <div className="panel pad" style={{ marginTop: 16 }}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <b>{failed ? "Stopped" : pct >= 100 ? "Guide ready" : `Step ${Math.max(1, Math.min(curIdx, 4))} of 4 · ${PHASES[Math.max(0, Math.min(curIdx, 4) - 1)].title}`}</b>
+          <span className="mono small">{pct}%</span>
+        </div>
+        <div className={`big-bar ${pct >= 100 ? "done" : ""} ${failed ? "err" : ""}`} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <i style={{ width: `${pct}%` }} />
+        </div>
+        <div className="gen-meta">
+          <span>{failed ? "The run stopped. See the log below." : pct >= 100 ? `Finished in ${elapsed}s` : running ? (left > 5 ? `About ${left}s left (typical run ~${EXPECTED_SECONDS}s)` : "Finishing up…") : "Starting…"}</span>
+          <span>Progress is estimated from the agent&apos;s current phase.</span>
+        </div>
+        <div className="phase-track">
+          {PHASES.map((p, i) => {
+            const idx = i + 1;
+            const state = failed && idx === curIdx ? "err" : pct >= 100 || idx < curIdx ? "done" : idx === curIdx ? "active" : "";
+            return (
+              <div key={p.id} className={`ph ${state}`}>
+                <span className="node">{state === "done" ? "✓" : state === "active" ? <span className="spinner" style={{ width: 12, height: 12 }} /> : idx}</span>
+                <div><div className="t">{p.title}</div><div className="d">{p.desc}</div></div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="panel" style={{ marginTop: 12 }}>
+        <div className="pad small muted" style={{ borderBottom: "1px solid var(--line)", paddingTop: 10, paddingBottom: 10 }}>Live activity log</div>
         <ul className="list log">
           {events.length === 0 && <li><span className="ic"><span className="spinner" /></span><span className="muted">Starting the agent…</span></li>}
           {events.map((e, i) => {

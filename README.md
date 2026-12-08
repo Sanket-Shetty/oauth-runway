@@ -52,6 +52,9 @@ Measured on Haiku 5.5 at low effort:
 | Library: 8 curated guides chosen to span the different setup challenges | `data/guides/*.json` |
 | Catalog of 100 OAuth apps, with Composio managed-auth status. Any app without a guide generates live | `lib/catalog.ts` |
 | Live agent: investigate → write → deterministic check | `lib/agent.ts`, `app/api/generate` |
+| Progress tracking: a status board per guide (who's up next, % done, a tracker per stage), a sticky progress bar, and a share link that encodes progress in the URL (`?progress=…`). The home page lists every integration in progress. All of it is stored in the browser only | `components/GuideView.tsx`, `lib/progress.ts`, `components/HomeSections.tsx` |
+| Developer / Plain English view: the plain view explains the process for non-developers and hides scopes, config and evidence detail | `components/GuideView.tsx` |
+| Live run tracker: 4 phases with an estimated progress bar and time left, plus the activity log and a cost meter | `components/LiveGenerate.tsx` |
 | Credential-free probes: authorize endpoint, discovery metadata, console login wall | `lib/probes.ts` |
 | Guide schema, shared by library, agent output and validation | `lib/schema.ts` |
 | Method and evidence page: test log, corrections, unverified claims, independent audit | `/method` |
