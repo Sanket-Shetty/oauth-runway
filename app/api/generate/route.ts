@@ -1,5 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { generateGuide, type AgentEvent } from "@/lib/agent";
+import { generateGuide, type AgentEvent, type RunOptions } from "@/lib/agent";
+import { hasServerKey } from "@/lib/anthropic";
+import { EFFORTS, KEY_HEADER, MODEL_ID, looksLikeKey, type Effort } from "@/lib/models";
 import { saveGenerated, loadGenerated } from "@/lib/store";
 import { libraryGuide } from "@/lib/guides";
 import { CATALOG, slugify } from "@/lib/catalog";
@@ -13,6 +15,8 @@ export const dynamic = "force-dynamic";
 // Light abuse guard for a public demo: N generations per IP per hour (per instance).
 const hits = new Map<string, number[]>();
 const LIMIT = Number(process.env.GENERATIONS_PER_IP_PER_HOUR || 6);
+// Runs on a visitor's own key cost this deployment nothing but server time, so they get a higher cap.
+const OWN_KEY_LIMIT = Number(process.env.OWN_KEY_GENERATIONS_PER_IP_PER_HOUR || 30);
 
 function libraryMatch(q: string) {
   const s = slugify(q.replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0]);
@@ -21,20 +25,28 @@ function libraryMatch(q: string) {
   return entry ? libraryGuide(entry.slug) : undefined;
 }
 
-function friendlyError(err: unknown): string {
-  let message = err instanceof Error ? err.message : "Generation failed";
-  if (err instanceof Anthropic.RateLimitError) message = "The model API is rate-limited right now. Try again in a minute.";
-  else if (err instanceof Anthropic.AuthenticationError) message = "Live generation is misconfigured (the API key was rejected). Library guides still work.";
-  else if (err instanceof Anthropic.APIError && /credit balance/i.test(err.message)) message = "Live generation is paused: the API account behind this deployment is out of credits. Library guides still work.";
-  else if (err instanceof Anthropic.APIError) message = `Model API error (${err.status ?? "network"}). Try again.`;
-  return message;
+function friendlyError(err: unknown, own: boolean, model?: string): { message: string; code?: string } {
+  if (err instanceof Anthropic.RateLimitError) return { message: "The model API is rate-limited right now. Try again in a minute." };
+  if (err instanceof Anthropic.AuthenticationError)
+    return own
+      ? { message: "Your Anthropic API key was rejected. Check it and try again.", code: "bad_key" }
+      : { message: "Live generation is misconfigured (the API key was rejected). Library guides still work, or use your own key.", code: "needs_key" };
+  if (err instanceof Anthropic.PermissionDeniedError || err instanceof Anthropic.NotFoundError)
+    return own ? { message: `Your key can’t use ${model ?? "this model"}. Pick another model.`, code: "bad_model" } : { message: `Model API error (${err.status}). Try again.` };
+  if (err instanceof Anthropic.APIError && /credit balance/i.test(err.message))
+    return own
+      ? { message: "Your Anthropic account is out of credits. Add credits in the Claude Console, or pick a cheaper model.", code: "bad_key" }
+      : { message: "Live generation is paused: this deployment’s API account is out of credits. Use your own Anthropic key to keep going.", code: "needs_key" };
+  if (err instanceof Anthropic.BadRequestError && own) return { message: `The model API refused the request (${err.message.slice(0, 160)}). Try another model.`, code: "bad_model" };
+  if (err instanceof Anthropic.APIError) return { message: `Model API error (${err.status ?? "network"}). Try again.` };
+  return { message: err instanceof Error ? err.message : "Generation failed" };
 }
 
 /** The research run itself. Not tied to the request: closing the page does not stop it. */
-function launch(q: string, key: string, libSlug: string | undefined): Job {
+function launch(q: string, key: string, libSlug: string | undefined, run: RunOptions): Job {
   const job = startJob(key, q, async (emit) => {
     try {
-      const guide = await generateGuide(q, emit as (e: AgentEvent) => void);
+      const guide = await generateGuide(q, emit as (e: AgentEvent) => void, undefined, run);
       if (libSlug && guide.slug === libSlug) guide.slug = `${guide.slug}-live`;
       emit({ type: "guide", guide });
       await saveGenerated(guide);
@@ -42,8 +54,9 @@ function launch(q: string, key: string, libSlug: string | undefined): Job {
       if (key !== guide.slug) await saveGenerated({ ...guide, slug: key }).catch(() => {});
       emit({ type: "saved", slug: guide.slug });
     } catch (err) {
-      console.error(err);
-      emit({ type: "error", message: friendlyError(err) });
+      // Never log the request: it may carry a visitor's key. The SDK error holds only the response.
+      console.error(err instanceof Error ? `${err.name}: ${err.message}` : err);
+      emit({ type: "error", ...friendlyError(err, Boolean(run.apiKey), run.model) });
     }
   });
   // Keep the run alive after the response ends (on serverless hosts, up to maxDuration).
@@ -52,8 +65,9 @@ function launch(q: string, key: string, libSlug: string | undefined): Job {
 }
 
 export async function POST(req: Request) {
-  const { query, force, job: jobId } = (await req.json().catch(() => ({}))) as { query?: string; force?: boolean; job?: string };
+  const { query, force, job: jobId, model, effort } = (await req.json().catch(() => ({}))) as { query?: string; force?: boolean; job?: string; model?: string; effort?: string };
   const q = (query || "").trim().slice(0, 200);
+  const userKey = (req.headers.get(KEY_HEADER) || "").trim();
   if (!q && !jobId) return Response.json({ error: "Enter an app name or website." }, { status: 400 });
 
   const encoder = new TextEncoder();
@@ -94,22 +108,36 @@ export async function POST(req: Request) {
           send({ type: "existing", slug: cached.slug, origin: "live", name: cached.name });
           return close();
         }
-        if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-          send({ type: "error", message: "Live generation is not configured on this deployment (missing ANTHROPIC_API_KEY). Library guides still work." });
+        if (userKey && !looksLikeKey(userKey)) {
+          send({ type: "error", code: "bad_key", message: "That doesn’t look like an Anthropic API key (it should start with sk-ant-)." });
           return close();
         }
+        if (!userKey && !hasServerKey()) {
+          send({ type: "error", code: "needs_key", message: "This deployment has no shared API key. Add your own Anthropic API key to run the agent. Library guides work without one." });
+          return close();
+        }
+        // A visitor's own key may use any model; the deployment's key always uses its configured model.
+        const run: RunOptions = userKey
+          ? {
+              apiKey: userKey,
+              model: model && MODEL_ID.test(model) ? model : "claude-haiku-5-5",
+              effort: EFFORTS.includes(effort as Effort) ? (effort as Effort) : "low",
+            }
+          : {};
         const ip = (req.headers.get("x-forwarded-for") || "local").split(",")[0].trim();
+        const limit = userKey ? OWN_KEY_LIMIT : LIMIT;
+        const bucket = `${userKey ? "own" : "shared"}:${ip}`;
         const now = Date.now();
-        const recent = (hits.get(ip) || []).filter((t) => now - t < 3600e3);
-        if (recent.length >= LIMIT) {
-          send({ type: "error", message: `Rate limit: ${LIMIT} live generations per hour. Try again later.` });
+        const recent = (hits.get(bucket) || []).filter((t) => now - t < 3600e3);
+        if (recent.length >= limit) {
+          send({ type: "error", message: `Rate limit: ${limit} live generations per hour. Try again later.` });
           return close();
         }
-        hits.set(ip, [...recent, now]);
-        follow(launch(q, key, lib?.slug));
+        hits.set(bucket, [...recent, now]);
+        follow(launch(q, key, lib?.slug, run));
       } catch (err) {
-        console.error(err);
-        send({ type: "error", message: friendlyError(err) });
+        console.error(err instanceof Error ? `${err.name}: ${err.message}` : err);
+        send({ type: "error", ...friendlyError(err, Boolean(userKey)) });
         close();
       }
     },

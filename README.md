@@ -31,6 +31,12 @@ How it decides:
 
 Every guide page and the Markdown export open with a "How it connects" card, which shows how users sign in, whether the app is on Composio, and the route.
 
+### Who pays for the agent
+
+- **Library guides** need no key and cost nothing.
+- **Your own key (bring your own key).** Anyone can open "Use your own Anthropic API key and model" under the search box, paste their key, and pick a model (Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2, or any other model ID) and an effort level. Runs then bill *their* Anthropic account. The key stays in their browser (sessionStorage, or localStorage if they tick "Remember on this device") and travels only as the `x-anthropic-key` header on their own research requests. The server uses it for that run and never stores or logs it.
+- **The deployment's shared key (optional).** If `ANTHROPIC_API_KEY` is set on the server, visitors without a key run on it, always with the server's configured model (`OAUTH_RUNWAY_MODEL`), a per-run cap (`OAUTH_RUNWAY_MAX_RUN_USD`) and an hourly per-IP limit (`GENERATIONS_PER_IP_PER_HOUR`). Leave it unset and visitors must bring their own key; the page asks for one.
+
 ### Research keeps running
 
 A live run belongs to the server, not to the page that started it (`lib/jobs.ts`). Going back to the home page only stops *watching*; the run carries on, and the home page lists it under **Research in progress** (polled from `GET /api/jobs`) until the guide is ready. Opening the same app again re-attaches to the run instead of starting a second, paid one, and replays what it has done so far. The list of runs lives in the browser's localStorage.

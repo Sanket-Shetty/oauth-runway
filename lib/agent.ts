@@ -20,6 +20,7 @@ import { probeApi, probeAuthorize, probeDiscovery, probePage, type ProbeResult }
 import { slugify } from "./catalog";
 import { authFromToolkit, decideRoute, lookupToolkit, type ToolkitLookup } from "./composio";
 import { anthropicClient } from "./anthropic";
+import { EFFORTS, modelProfile, type Effort } from "./models";
 
 export type AgentEvent =
   | { type: "phase"; phase: "investigate" | "write" | "check" | "done"; message: string }
@@ -32,30 +33,36 @@ export type AgentEvent =
   | { type: "cost"; usd: number; summary: string }
   | { type: "error"; message: string };
 
-const MODEL = process.env.OAUTH_RUNWAY_MODEL || "claude-opus-5-5";
-const IS_HAIKU = /haiku/.test(MODEL);
-type Effort = "low" | "medium" | "high";
-const EFFORT = (["low", "medium", "high"].includes(process.env.OAUTH_RUNWAY_EFFORT || "") ? process.env.OAUTH_RUNWAY_EFFORT : "medium") as Effort;
-// Haiku 5.5 has no server-side refusal fallback (the param returns 400) and uses the basic web tool versions.
-const MODEL_OPTS = IS_HAIKU ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
-const SEARCHES = Number(process.env.OAUTH_RUNWAY_MAX_SEARCHES || (IS_HAIKU ? 4 : 6));
-const FETCHES = Number(process.env.OAUTH_RUNWAY_MAX_FETCHES || (IS_HAIKU ? 4 : 8));
-const FETCH_TOKENS = IS_HAIKU ? 12000 : 30000;
-const WEB_TOOLS = IS_HAIKU
-  ? [
-      { type: "web_search_20250305" as const, name: "web_search" as const, max_uses: SEARCHES },
-      { type: "web_fetch_20250910" as const, name: "web_fetch" as const, max_uses: FETCHES, max_content_tokens: FETCH_TOKENS },
-    ]
-  : [
-      { type: "web_search_20260209" as const, name: "web_search" as const, max_uses: SEARCHES },
-      { type: "web_fetch_20260209" as const, name: "web_fetch" as const, max_uses: FETCHES, max_content_tokens: FETCH_TOKENS },
-    ];
-// $ per million tokens (input, output) and per search; used for a live cost meter and a hard per-run cap.
-const PRICES: Record<string, [number, number]> = {
-  "claude-haiku-5-5": [0.1, 0.5], "claude-sonnet-5-5": [2, 10], "claude-opus-5-5": [4, 20],
-};
+const ENV_MODEL = process.env.OAUTH_RUNWAY_MODEL || "claude-opus-5-5";
+const ENV_EFFORT = (EFFORTS.includes(process.env.OAUTH_RUNWAY_EFFORT as Effort) ? process.env.OAUTH_RUNWAY_EFFORT : "medium") as Effort;
 const SEARCH_COST = 0.01;
-const MAX_RUN_USD = Number(process.env.OAUTH_RUNWAY_MAX_RUN_USD || 0.5);
+
+/** Options for one run. Without them the deployment's own key, model and effort are used. */
+export type RunOptions = { apiKey?: string; model?: string; effort?: Effort; maxUsd?: number };
+
+/** Everything that depends on the model, worked out once per run. */
+function runConfig(o: RunOptions = {}) {
+  const model = o.model || ENV_MODEL;
+  const p = modelProfile(model);
+  const effort = o.effort ?? ENV_EFFORT;
+  const searches = Number(process.env.OAUTH_RUNWAY_MAX_SEARCHES || (p.small ? 4 : 6));
+  const fetches = Number(process.env.OAUTH_RUNWAY_MAX_FETCHES || (p.small ? 4 : 8));
+  const fetchTokens = p.small ? 12000 : 30000;
+  const webTools = p.newWebTools
+    ? [
+        { type: "web_search_20260209" as const, name: "web_search" as const, max_uses: searches },
+        { type: "web_fetch_20260209" as const, name: "web_fetch" as const, max_uses: fetches, max_content_tokens: fetchTokens },
+      ]
+    : [
+        { type: "web_search_20250305" as const, name: "web_search" as const, max_uses: searches },
+        { type: "web_fetch_20250910" as const, name: "web_fetch" as const, max_uses: fetches, max_content_tokens: fetchTokens },
+      ];
+  const opts = p.fallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {};
+  // The deployment's own key keeps its configured cap; a visitor's key gets the model's default cap.
+  const maxUsd = o.maxUsd ?? (o.apiKey ? p.cap : Number(process.env.OAUTH_RUNWAY_MAX_RUN_USD || 0.5));
+  return { model, effort, webTools, opts, price: p.price, maxUsd };
+}
+type RunConfig = ReturnType<typeof runConfig>;
 
 type UsageLike = {
   input_tokens?: number | null; output_tokens?: number | null;
@@ -65,6 +72,7 @@ type UsageLike = {
 
 class Meter {
   inTok = 0; outTok = 0; searches = 0;
+  constructor(private cfg: RunConfig) {}
   add(u: UsageLike | undefined) {
     if (!u) return;
     this.inTok += (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
@@ -72,12 +80,12 @@ class Meter {
     this.searches += u.server_tool_use?.web_search_requests ?? 0;
   }
   usd() {
-    const [pi, po] = PRICES[MODEL] ?? [4, 20];
+    const [pi, po] = this.cfg.price;
     // Haiku 5.5 bills prompts over 100K tokens at 5x; FETCH_TOKENS keeps requests under that.
     return (this.inTok * pi + this.outTok * po) / 1e6 + this.searches * SEARCH_COST;
   }
   summary() {
-    return `${MODEL} · ${this.inTok.toLocaleString()} in / ${this.outTok.toLocaleString()} out tokens · ${this.searches} searches · ≈ $${this.usd().toFixed(3)}`;
+    return `${this.cfg.model} · ${this.inTok.toLocaleString()} in / ${this.outTok.toLocaleString()} out tokens · ${this.searches} searches · ≈ $${this.usd().toFixed(3)}`;
   }
 }
 
@@ -278,10 +286,12 @@ function toolkitText(t: ToolkitLookup): string {
 
 const norm = (u: string) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/[#?].*$/, "").replace(/\/$/, "").toLowerCase();
 
-export async function generateGuide(query: string, emit: (e: AgentEvent) => void, signal?: AbortSignal): Promise<Guide> {
-  const client = anthropicClient();
+export async function generateGuide(query: string, emit: (e: AgentEvent) => void, signal?: AbortSignal, run: RunOptions = {}): Promise<Guide> {
+  const cfg = runConfig(run);
+  const { model: MODEL, effort: EFFORT, webTools: WEB_TOOLS, opts: MODEL_OPTS, maxUsd: MAX_RUN_USD } = cfg;
+  const client = anthropicClient(run.apiKey);
   const probes: ProbeResult[] = [];
-  const meter = new Meter();
+  const meter = new Meter(cfg);
   const opened = new Map<string, string>(); // norm url -> title
   const searched = new Map<string, string>();
 

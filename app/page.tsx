@@ -8,6 +8,7 @@ import { CatalogBrowser, LibraryCards, MyIntegrations, type LibCard } from "@/co
 import HowItWorks from "@/components/HowItWorks";
 import CoverageSection from "@/components/CoverageSection";
 import OngoingResearch from "@/components/OngoingResearch";
+import AgentSettings from "@/components/AgentSettings";
 import { KeyRound, Clock3, Bot } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,7 @@ export default async function Home() {
         <div style={{ marginTop: 22 }}>
           <SearchBox items={items} examples={["Ghost", "Rippling", "Substack", "Umami", "buttondown.com"]} />
         </div>
+        <div className="hero-settings"><AgentSettings /></div>
         <div className="stats-strip">
           <div><b>{CATALOG.length}</b><span>apps in the catalog</span></div>
           <div><b>{guides.length}</b><span>deep, fact-checked guides</span></div>

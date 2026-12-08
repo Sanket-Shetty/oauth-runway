@@ -4,6 +4,9 @@ import Link from "next/link";
 import GuideView from "./GuideView";
 import type { Guide } from "@/lib/schema";
 import BackButton from "./BackButton";
+import AgentSettings from "./AgentSettings";
+import { runRequest } from "@/lib/agent-settings";
+import { MODEL_CHOICES } from "@/lib/models";
 import { EXPECTED_SECONDS, ORDER, PHASES, estimate, rememberRun, type Phase } from "@/lib/run-progress";
 
 type Ev = Record<string, any> & { type: string };
@@ -36,6 +39,7 @@ export default function LiveGenerate({ query }: { query: string }) {
   const [phase, setPhase] = useState<Phase>("start");
   const [phaseAt, setPhaseAt] = useState(0);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [who, setWho] = useState<string | null>(null);
   const t0 = useRef(0);
   const abort = useRef<AbortController | null>(null);
 
@@ -47,7 +51,14 @@ export default function LiveGenerate({ query }: { query: string }) {
     t0.current = Date.now();
     const timer = setInterval(() => setElapsed(Math.round((Date.now() - t0.current) / 1000)), 1000);
     try {
-      const res = await fetch("/api/generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, force }), signal: ctrl.signal });
+      const r = runRequest();
+      setWho(r.own ? `Your key · ${MODEL_CHOICES.find((m) => m.id === r.model)?.label ?? r.model}` : null);
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...r.headers },
+        body: JSON.stringify({ query, force, ...r.body }),
+        signal: ctrl.signal,
+      });
       if (!res.ok || !res.body) {
         const j = await res.json().catch(() => ({}));
         setEvents([{ type: "error", message: j.error || `Request failed (${res.status})` }]);
@@ -109,7 +120,11 @@ export default function LiveGenerate({ query }: { query: string }) {
     tests: events.filter((e) => e.type === "probe").length,
   };
 
-  const errorMsg = [...events].reverse().find((e) => e.type === "error")?.message as string | undefined;
+  const lastError = [...events].reverse().find((e) => e.type === "error");
+  const errorMsg = lastError?.message as string | undefined;
+  // Missing, wrong or out-of-credit key, or a model the key can't use: the fix is in the key settings.
+  const keyIssue = failed && ["needs_key", "bad_key", "bad_model"].includes(String(lastError?.code));
+  const nothingRan = keyIssue && !jobId;
   const finished = pct >= 100 && !failed;
 
   return (
@@ -121,7 +136,7 @@ export default function LiveGenerate({ query }: { query: string }) {
       <h1 style={{ marginTop: 6 }}>{query}</h1>
       {!finished && <p className="muted" style={{ marginTop: 6 }}>The agent checks whether Composio supports this app. If it doesn’t, it works out how to add the app yourself, then writes the step-by-step guide. This usually takes 1–3 minutes.</p>}
 
-      <div className="panel pad" style={{ marginTop: 16 }}>
+      {!nothingRan && <div className="panel pad" style={{ marginTop: 16 }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <b className="row" style={{ gap: 8 }}>
             {running && <span className="spinner" />}
@@ -134,7 +149,7 @@ export default function LiveGenerate({ query }: { query: string }) {
         </div>
         <div className="gen-meta">
           <span>{failed ? "The run stopped." : finished ? `Finished in ${elapsed}s` : running ? (left > 5 ? `About ${left}s left` : "Finishing up…") : "Starting…"}</span>
-          <span className="mono">{elapsed}s{cost !== null && <> · ≈ ${cost.toFixed(3)}</>}</span>
+          <span className="mono">{who && <span className="who">{who} · </span>}{elapsed}s{cost !== null && <> · ≈ ${cost.toFixed(3)}</>}</span>
         </div>
         {!finished && !failed && (
           <div className="phase-track">
@@ -155,17 +170,28 @@ export default function LiveGenerate({ query }: { query: string }) {
             You can leave this page. Research keeps running, and you’ll find it on the <Link href="/#in-progress">home page</Link> under “Research in progress”.
           </p>
         )}
-      </div>
+      </div>}
 
-      {failed && (
+      {failed && !keyIssue && (
         <div className="callout" style={{ marginTop: 12 }}>
           <b>{errorMsg || "Something went wrong."}</b>
           <div className="row" style={{ marginTop: 10 }}><button className="btn sm primary" onClick={() => run(true)}>Try again</button><Link className="btn sm" href="/">Back to home</Link></div>
         </div>
       )}
 
+      {keyIssue && (
+        <div className="callout key-callout" style={{ marginTop: 16 }}>
+          <b>{errorMsg}</b>
+          <AgentSettings defaultOpen cta="Save key" />
+          <div className="row" style={{ marginTop: 12 }}>
+            <button className="btn sm primary" onClick={() => run(true)}>Start research</button>
+            <Link className="btn sm" href="/">Back to home</Link>
+          </div>
+        </div>
+      )}
+
       {/* The raw activity log is for the curious: closed unless someone opens it. */}
-      <details className="panel run-log" style={{ marginTop: 12 }}>
+      {!nothingRan && <details className="panel run-log" style={{ marginTop: 12 }}>
         <summary>
           <span>Activity log <span className="small muted" style={{ fontWeight: 400 }}>({events.length} events)</span></span>
           <span className="run-stats small">
@@ -181,7 +207,7 @@ export default function LiveGenerate({ query }: { query: string }) {
             return <li key={i} className={e.type === "phase" ? "phase" : ""}><span className={`ic pill ${cls}`}>{ic}</span><div>{line(e)}</div></li>;
           })}
         </ul>
-      </details>
+      </details>}
 
       {guide && (
         <div style={{ marginTop: 32 }}>
