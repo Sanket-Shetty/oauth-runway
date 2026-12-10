@@ -13,7 +13,7 @@
  *  - Without Redis (local `next dev`, one process), memory alone is enough.
  */
 import type { AgentEvent } from "./agent";
-import { kv, kvEnabled, kvPipeline } from "./kv";
+import { kv, kvEnabled, kvPipeline, type Cmd } from "./kv";
 
 export type JobEvent = (AgentEvent | Record<string, unknown>) & { type: string; at?: number };
 export type JobStatus = "running" | "done" | "error";
@@ -50,6 +50,9 @@ const KEEP_FINISHED_MS = 6 * 3600e3;
 const BEAT_MS = 10_000;
 export const STALE_MS = 75_000;
 const TTL_S = 24 * 3600;
+/** How long a claim on an app lasts, and how long a fresh claim counts as "starting" without a record. */
+const CLAIM_S = 900;
+const START_GRACE_S = 30;
 
 const metaKey = (id: string) => `job:${id}`;
 const eventsKey = (id: string) => `job:${id}:events`;
@@ -79,14 +82,11 @@ export const newJobId = (key: string) => `${key.slice(0, 24)}-${Date.now().toStr
 
 // ---------- shared (Redis) side ----------
 
+/** A run's stored state, or null when Redis doesn't know it. Throws when Redis can't be reached. */
 export async function readMeta(id: string): Promise<JobMeta | null> {
   if (!kvEnabled()) return null;
-  try {
-    const raw = await kv<string | null>(["GET", metaKey(id)]);
-    return raw ? (JSON.parse(raw) as JobMeta) : null;
-  } catch {
-    return null;
-  }
+  const raw = await kv<string | null>(["GET", metaKey(id)]);
+  return raw ? (JSON.parse(raw) as JobMeta) : null;
 }
 
 export const isAlive = (m: JobMeta) => m.status === "running" && Date.now() - m.beat < STALE_MS;
@@ -104,22 +104,39 @@ export async function sharedRunningId(key: string): Promise<string | null> {
   }
 }
 
+// Compare-and-set / compare-and-delete, so a run only ever replaces or releases the claim it saw.
+const CAS = "if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]) return 1 end return 0";
+const CAD = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
+
 /**
  * Claim this app for a new run, so two server copies never start the same app at once.
- * Returns the id of a live run that already holds the claim, or null when the claim is ours.
+ * Returns the id of the run that holds the claim (live, or claimed moments ago and still starting),
+ * or null when the claim is ours.
  */
 export async function claimApp(key: string, id: string): Promise<string | null> {
   if (!kvEnabled()) return null;
   try {
-    const ok = await kv<string | null>(["SET", indexKey(key), id, "NX", "EX", 900]);
-    if (ok) return null;
-    const other = await sharedRunningId(key);
-    if (other) return other;
-    await kv(["SET", indexKey(key), id, "EX", 900]); // the holder died: take over
-    return null;
+    for (let i = 0; i < 3; i++) {
+      if (await kv<string | null>(["SET", indexKey(key), id, "NX", "EX", CLAIM_S])) return null;
+      const holder = await kv<string | null>(["GET", indexKey(key)]);
+      if (!holder) continue; // released in between: try again
+      const m = await readMeta(holder);
+      // No record yet means the holder is still starting, unless it claimed long ago and never wrote one.
+      const live = m ? isAlive(m) : Number(await kv<number>(["TTL", indexKey(key)])) > CLAIM_S - START_GRACE_S;
+      if (live) return holder;
+      // The holder died: take over, unless another server copy just did.
+      if (Number(await kv(["EVAL", CAS, 1, indexKey(key), holder, id, CLAIM_S])) === 1) return null;
+    }
+    return await kv<string | null>(["GET", indexKey(key)]);
   } catch {
     return null;
   }
+}
+
+/** Give up this run's claim on its app (only if it still holds it). */
+export const releaseClaim = (key: string, id: string): Cmd => ["EVAL", CAD, 1, indexKey(key), id];
+export async function dropClaim(key: string, id: string): Promise<void> {
+  if (kvEnabled()) await kv(releaseClaim(key, id)).catch(() => {});
 }
 
 /** Events of a run from index `from` on, as stored in Redis. */
@@ -187,7 +204,7 @@ export function startJob(key: string, query: string, work: (emit: (e: JobEvent) 
       if (job.status === "running") job.status = job.slug ? "done" : "error";
       job.finishedAt = Date.now();
       saveMeta();
-      write([["DEL", indexKey(key)]]);
+      write([releaseClaim(key, id)]);
       await chain;
       for (const l of job.listeners) l({ type: "end", at: job.finishedAt - startedAt });
       job.listeners.clear();

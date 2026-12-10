@@ -37,7 +37,8 @@ export default function OngoingResearch() {
       const j = res && res.ok ? await res.json().catch(() => null) : null;
       if (stop || !j) return;
       setSkew(Number(j.now) - Date.now() || 0);
-      setStatus(Object.fromEntries((j.jobs as Status[]).map((s) => [s.id, s])));
+      // Merge: a run the server couldn't check this time keeps its last known status.
+      setStatus((prev) => ({ ...prev, ...Object.fromEntries((j.jobs as Status[]).map((s) => [s.id, s])) }));
     };
     poll();
     if (!anyRunning) return () => { stop = true; };

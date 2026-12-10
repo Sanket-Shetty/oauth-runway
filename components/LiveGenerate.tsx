@@ -109,7 +109,7 @@ export default function LiveGenerate({ query }: { query: string }) {
         reconnects.current += 1;
         again = id;
         const target = id;
-        setTimeout(() => { if (abort.current === ctrl) run(false, target); }, 1000);
+        setTimeout(() => { if (abort.current === ctrl && !ctrl.signal.aborted) run(false, target); }, 1000);
         return;
       }
     } catch (err) {
@@ -118,7 +118,7 @@ export default function LiveGenerate({ query }: { query: string }) {
         reconnects.current += 1;
         again = id;
         const target = id;
-        setTimeout(() => { if (abort.current === ctrl) run(false, target); }, 2000);
+        setTimeout(() => { if (abort.current === ctrl && !ctrl.signal.aborted) run(false, target); }, 2000);
         return;
       }
       setEvents((prev) => [...prev, { type: "error", message: (err as Error).message }]);

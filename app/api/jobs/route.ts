@@ -19,7 +19,12 @@ export async function GET(req: Request) {
       const job = getJob(id);
       if (job) return summary(job);
       // Another server copy runs it: read its progress from shared storage.
-      const m = await readMeta(id);
+      let m;
+      try {
+        m = await readMeta(id);
+      } catch {
+        return null; // Redis didn't answer: leave this run's last known status as it is
+      }
       if (m) {
         const s = summary(m);
         return m.status === "running" && !isAlive(m) ? { ...s, status: "error", error: "The run stopped responding. Start it again." } : s;
@@ -30,5 +35,5 @@ export async function GET(req: Request) {
       return { id, query: q, status: "unknown" };
     }),
   );
-  return Response.json({ jobs: out, now: Date.now() }, { headers: { "cache-control": "no-store" } });
+  return Response.json({ jobs: out.filter(Boolean), now: Date.now() }, { headers: { "cache-control": "no-store" } });
 }
